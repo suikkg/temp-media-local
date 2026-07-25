@@ -1,0 +1,20 @@
+{
+  "name": "temp-media-local",
+  "version": "1.0.0",
+  "description": "自托管临时文件分享服务 - 本地存储版",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "cleanup": "node -e \"require('./lib/db').cleanupExpired()\"",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.0.0",
+    "dotenv": "^16.4.0",
+    "express": "^4.21.0",
+    "multer": "^1.4.5-lts.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
