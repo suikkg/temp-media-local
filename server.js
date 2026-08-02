@@ -28,10 +28,11 @@ const { handleStatus, handleStats, handleQuota } = require("./handlers/admin");
 const {
   handleUploadStart, handleUploadPart, handleUploadComplete,
   handleUploadAbort, handleUploadShareX,
+  handleUploadStatus, handleUploadList,
 } = require("./handlers/upload");
 const { handleMedia, handleView, handleDirectDownload, handleSharePage, handleShortPreview } = require("./handlers/media");
 const {
-  handleFilesList, handleFilesDelete, handleFilesExtend, handleFilesShorten,
+  handleFilesList, handleFilesDelete, handleFilesExtend, handleFilesPermanent, handleFilesShorten,
   handlePublicFiles, handleFilePassword, handleFileRemovePassword,
   handleFileVerifyPassword, handleFileMaxDownloads,
 } = require("./handlers/files");
@@ -56,12 +57,15 @@ const { rateLimit } = require("./lib/ratelimit");
 const app = express();
 const PORT = process.env.PORT || 8787;
 
+// 关闭框架指纹头
+app.disable("x-powered-by");
+
 // 确保上传临时目录存在
 const uploadTmpDir = path.join(__dirname, "data", "uploads");
 fs.mkdirSync(uploadTmpDir, { recursive: true });
 
 // Multer 配置
-const upload = multer({ dest: uploadTmpDir, limits: { fileSize: 30 * 1024 * 1024 } }); // 30MB max per part
+const upload = multer({ dest: uploadTmpDir, limits: { fileSize: 80 * 1024 * 1024 } }); // 80MB max per part
 
 // 确保 TOKEN_SIGNING_SECRET
 if (!process.env.TOKEN_SIGNING_SECRET || process.env.TOKEN_SIGNING_SECRET === "change-me-to-a-random-string") {
@@ -71,19 +75,34 @@ if (!process.env.TOKEN_SIGNING_SECRET || process.env.TOKEN_SIGNING_SECRET === "c
 
 // ── Middleware ──────────────────────────────────────────────────────────────
 
-app.use(express.json({ limit: "35mb" }));
-app.use(express.urlencoded({ extended: true, limit: "35mb" }));
-app.use(express.raw({ type: "application/octet-stream", limit: "35mb" }));
+app.use(express.json({ limit: "100mb" }));
+
+// Skip urlencoded for admin upload routes — they send raw Blob body
+// (urlencoded would eat the binary data, interpreting it as form fields)
+app.use((req, res, next) => {
+  if (req.path.startsWith("/api/uploads")) return next();
+  express.urlencoded({ extended: true, limit: "100mb" })(req, res, next);
+});
+
+// Admin upload routes need raw body parsing (chunks sent as raw Blob)
+// Runs AFTER json but INSTEAD OF urlencoded for /api/uploads/*
+app.use("/api/uploads", express.raw({ type: () => true, limit: "100mb" }));
 
 // Trust proxy (for Cloudflare Tunnel)
 app.set("trust proxy", true);
 
-// CORS for media routes
+// CORS for media routes (默认同源; 配置 CORS_ORIGIN=逗号分隔白名单后仅放行白名单来源)
+const corsOrigins = (process.env.CORS_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean);
 app.use((req, res, next) => {
   if (req.path.startsWith("/media/")) {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET,HEAD,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Range,Content-Type");
+    if (corsOrigins.length) {
+      const origin = req.headers.origin;
+      if (origin && corsOrigins.includes(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Methods", "GET,HEAD,OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Range,Content-Type");
+      }
+    }
   }
   if (req.method === "OPTIONS") {
     return res.status(204).end();
@@ -91,13 +110,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// Rate-limiting helper for public uploads
+// Rate-limiting helper for public uploads (P3: 收紧匿名上传频率)
 const RATE_LIMITS = {
-  "upload:init": 30,
-  "upload:part": 120,
-  "upload:confirm": 30,
-  "upload:abort": 30,
-  "sharex:upload": 20,
+  "upload:init": 15,
+  "upload:part": 300,
+  "upload:confirm": 15,
+  "upload:abort": 15,
+  "sharex:upload": 10,
   "file:password": 5,
   "file:verify-pw": 5,
   "file:max-dl": 5,
@@ -122,7 +141,15 @@ function publicUpload(handler, endpoint) {
 
 // 页面
 app.get("/login", (req, res) => res.send(loginPage()));
-app.get("/", (req, res) => res.send(publicHomePage()));
+app.get("/", async (req, res) => {
+  try {
+    const { listPublicFiles } = require("./handlers/files");
+    const items = await listPublicFiles(req);
+    res.send(publicHomePage(items));
+  } catch (_) {
+    res.send(publicHomePage());
+  }
+});
 app.get("/admin", adminPageRoute((req, res) => res.send(adminPage())));
 app.get("/admin/stats", adminPageRoute((req, res) => res.send(statsPage())));
 
@@ -133,12 +160,32 @@ app.post("/logout", handleLogout);
 // 管理接口
 app.get("/api/status", withAdmin(handleStatus));
 app.get("/api/stats", withAdmin(handleStats));
-app.get("/api/quota", handleQuota);
+app.get("/api/quota", withAdmin(handleQuota));
 
-// Admin upload (no rate limit)
+// ── R2 图床文件列表 ──
+app.get("/api/r2-files", async (req, res) => {
+  const { r2Enabled, listObjects, publicUrl } = require("./lib/r2");
+  if (!r2Enabled()) return res.json({ files: [], enabled: false });
+  try {
+    const objs = await listObjects();
+    const files = objs.map((o) => ({
+      key: o.key,
+      url: publicUrl(o.key),
+      size: o.size,
+      modified: o.modified,
+    }));
+    return res.json({ files, enabled: true });
+  } catch (e) {
+    return res.status(500).json({ error: String(e.message || e) });
+  }
+});
+
+// Admin upload (no rate limit) - raw body for parts, no multer needed
 app.post("/api/uploads/start", withAdmin(handleUploadStart));
 app.post("/api/uploads/part", withAdmin(handleUploadPart));
 app.post("/api/uploads/complete", withAdmin(handleUploadComplete));
+app.get("/api/uploads/status", withAdmin(handleUploadStatus));
+app.get("/api/uploads/list", withAdmin(handleUploadList));
 
 // Public upload (rate-limited)
 app.post("/api/upload/init", publicUpload(handleUploadStart, "upload:init"));
@@ -151,10 +198,16 @@ app.post("/api/sharex/upload", upload.single("file"), publicUpload(handleUploadS
 app.get("/api/files", withAdmin(handleFilesList));
 app.post("/api/files/delete", withAdmin(handleFilesDelete));
 app.post("/api/files/extend", withAdmin(handleFilesExtend));
+app.post("/api/files/permanent", withAdmin(handleFilesPermanent));
 app.post("/api/files/shorten", withAdmin(handleFilesShorten));
 app.get("/api/public-files", handlePublicFiles);
 
 // 文件级密码 & max-downloads
+// 新路由: key 通过 body 传递(兼容含斜杠的 key); 旧 :key 路由保留兼容
+app.post("/api/files/password", (req, res) => handleFilePassword(req, res));
+app.delete("/api/files/password", (req, res) => handleFileRemovePassword(req, res));
+app.post("/api/files/verify-password", (req, res) => handleFileVerifyPassword(req, res));
+app.post("/api/files/max-downloads", (req, res) => handleFileMaxDownloads(req, res));
 app.post("/api/files/:key/password", (req, res) => handleFilePassword(req, res));
 app.delete("/api/files/:key/password", (req, res) => handleFileRemovePassword(req, res));
 app.post("/api/files/:key/verify-password", (req, res) => handleFileVerifyPassword(req, res));
@@ -200,37 +253,43 @@ app.get("/view/*", (req, res) => {
 // OPTIONS for media routes
 app.options("/media/*", (req, res) => res.status(204).end());
 
-// 404
-app.use((req, res) => {
-  res.status(404).send("Not found");
-});
-
-// ── Scheduled cleanup (can be triggered via cron or endpoint) ────────────────
+// ── Scheduled cleanup (需管理员认证; 原为无认证内部端点) ─────────────────
 
 // 每小时的清理端点 (也可通过 curl 触发)
-app.post("/api/internal/cleanup", async (req, res) => {
+app.post("/api/internal/cleanup", withAdmin(async (req, res) => {
   try {
     await handleCleanup();
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+}));
+
+// 404
+app.use((req, res) => {
+  res.status(404).send("Not found");
 });
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
-app.listen(PORT, () => {
-  console.log(`🚀 temp-media-local 已启动: http://localhost:${PORT}`);
-  console.log(`   管理面板: http://localhost:${PORT}/admin`);
-  console.log(`   存储目录: ${process.env.STORE_DIR || path.join(__dirname, "data", "files")}`);
+// Export for testing
+module.exports = app;
 
-  // 启动时清理过期数据
-  setTimeout(async () => {
-    try {
-      await handleCleanup();
-      console.log("✅ 启动清理完成");
-    } catch (e) {
-      console.error("启动清理失败:", e.message);
-    }
-  }, 2000);
-});
+// Only start listening when run directly (not when required by tests)
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`🚀 temp-media-local 已启动: http://localhost:${PORT}`);
+    console.log(`   管理面板: http://localhost:${PORT}/admin`);
+    console.log(`   存储目录: ${process.env.STORE_DIR || path.join(__dirname, "data", "files")}`);
+
+    // 启动时清理过期数据
+    setTimeout(async () => {
+      try {
+        await handleCleanup();
+        console.log("✅ 启动清理完成");
+      } catch (e) {
+        console.error("启动清理失败:", e.message);
+      }
+    }, 2000);
+  });
+}

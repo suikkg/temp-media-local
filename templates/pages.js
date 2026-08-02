@@ -272,233 +272,222 @@ function loginPage(message = "") {
 }
 
 // ── Public home page ───────────────────────────────────────────────────────
-function publicHomePage() {
+function publicHomePage(items) {
+  items = items || [];
+  // Serialize initial data for client-side rendering
+  const itemsJSON = JSON.stringify(items).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+
   return `<!doctype html>
 <html lang="zh">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>临时文件</title>
-  <meta name="description" content="安全分享 · 自动过期 · 即用即走" />
+  <title>共享文件</title>
   <style>
-    ${darkReset()}
-    ${sharedComponents()}
-
-    .hero{
-      position:relative;z-index:10;
-      text-align:center;padding:40px 24px 32px;
+    :root{
+      --bg:#0c0a09;--surface:#1c1917;--border:rgba(255,255,255,0.08);
+      --border-hover:rgba(255,255,255,0.14);--text:#fafaf9;--muted:#a1a1aa;
+      --subtle:#71717a;--accent:#ec4899;--accent-hover:#f472b6;
     }
-    .hero-icon{
-      display:inline-flex;align-items:center;justify-content:center;
-      width:72px;height:72px;border-radius:18px;
-      background:rgba(236,72,153,0.1);
-      border:1px solid rgba(236,72,153,0.2);
-      font-size:34px;margin-bottom:16px;
-      position:relative;
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      background:var(--bg);color:var(--text);min-height:100vh;line-height:1.5;
     }
-    .hero-icon::before{
-      content:'';position:absolute;inset:-4px;border-radius:22px;
-      background:radial-gradient(circle,rgba(236,72,153,0.2) 0%,transparent 70%);
-      z-index:-1;
-    }
-    .hero h1{font-size:28px;font-weight:700;letter-spacing:-0.5px;margin-bottom:6px}
-    .hero p{color:${THEME.muted};font-size:14px}
-    .hero-actions{margin-top:20px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
-
-    /* Stats bar */
-    .stats-bar{
-      display:flex;align-items:center;justify-content:center;
-      gap:16px;flex-wrap:wrap;
-      padding:12px 24px;margin-bottom:8px;
-      color:${THEME.muted};font-size:13px;
-      position:relative;z-index:10;
-    }
-    .stat-dot{width:4px;height:4px;border-radius:50%;background:${THEME.subtle}}
-
-    /* File section */
-    .file-section{
-      position:relative;z-index:10;
-      padding:20px 0 40px;
-    }
-    .section-header{
+    a{color:inherit;text-decoration:none}
+    .nav{
       display:flex;align-items:center;justify-content:space-between;
-      margin-bottom:16px;padding:0 4px;
+      padding:14px 20px;border-bottom:1px solid var(--border);
+      position:sticky;top:0;z-index:10;background:rgba(12,10,9,0.85);
+      backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
     }
-    .section-header h2{font-size:16px;font-weight:600;color:${THEME.text}}
-    .section-count{
-      font-size:12px;color:${THEME.muted};
-      background:rgba(255,255,255,0.04);
-      padding:4px 12px;border-radius:20px;
+    .nav-logo{font-size:17px;font-weight:700;letter-spacing:-0.3px}
+    .nav-logo span{color:var(--accent)}
+    .nav-link{font-size:13px;color:var(--muted);padding:6px 14px;border-radius:8px;transition:all .15s}
+    .nav-link:hover{background:rgba(255,255,255,0.04);color:var(--text)}
+    .container{max-width:800px;margin:0 auto;padding:16px 20px 40px}
+
+    .toolbar{
+      display:flex;align-items:center;justify-content:space-between;
+      gap:12px;flex-wrap:wrap;
+      padding:12px 0;border-bottom:1px solid var(--border);margin-bottom:14px;
     }
+    .stat-bar{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--subtle);}
+    .stat-dot{width:3px;height:3px;border-radius:50%;background:#52525b}
+    .sort-select{
+      padding:6px 10px;background:rgba(255,255,255,0.03);border:1px solid var(--border);
+      border-radius:8px;color:var(--text);font-size:12px;outline:none;cursor:pointer;
+    }
+    .sort-select:focus{border-color:var(--accent)}
 
-    /* File list */
-    .file-list{display:grid;gap:6px}
+    .cat-tabs{
+      display:flex;gap:6px;flex-wrap:wrap;padding:0 0 12px 0;
+      border-bottom:1px solid var(--border);margin-bottom:0;
+    }
+    .cat-tab{
+      padding:6px 12px;border-radius:8px;font-size:12px;font-weight:500;
+      background:rgba(255,255,255,0.02);color:var(--muted);
+      border:1px solid var(--border);cursor:pointer;transition:all .15s;
+      white-space:nowrap;
+    }
+    .cat-tab:hover{background:rgba(255,255,255,0.04);color:var(--text)}
+    .cat-tab.active{background:rgba(236,72,153,0.12);color:var(--accent);border-color:rgba(236,72,153,0.25)}
 
+    .file-list{display:flex;flex-direction:column;gap:4px}
     .file-row{
-      display:flex;align-items:center;gap:14px;
-      padding:14px 18px;
-      background:${THEME.card};
-      backdrop-filter:blur(20px);
-      border:1px solid ${THEME.border};
-      border-radius:14px;
-      transition:all 0.18s ease;
+      display:flex;align-items:center;gap:12px;
+      padding:12px 14px;border-radius:12px;
+      border:1px solid rgba(255,255,255,0.05);
+      transition:border-color .15s;
     }
-    .file-row:hover{
-      background:rgba(255,255,255,0.03);
-      border-color:${THEME.borderHover};
-    }
+    .file-row:hover{border-color:rgba(255,255,255,0.12)}
     .file-icon{
-      width:44px;height:44px;border-radius:12px;
-      background:rgba(255,255,255,0.04);
-      border:1px solid ${THEME.border};
-      display:flex;align-items:center;justify-content:center;
-      font-size:22px;flex-shrink:0;
+      font-size:22px;width:40px;height:40px;display:flex;align-items:center;
+      justify-content:center;flex-shrink:0;border-radius:10px;
+      background:rgba(255,255,255,0.03);
     }
     .file-info{flex:1;min-width:0}
-    .file-name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .file-meta{font-size:12px;color:${THEME.subtle};margin-top:2px;display:flex;gap:12px}
-    .file-actions{display:flex;gap:6px;flex-shrink:0}
-
-    /* Empty */
-    .empty-state{
-      text-align:center;padding:60px 24px;color:${THEME.muted};
-      position:relative;z-index:10;
+    .file-name{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .file-name .perm-badge{
+      display:inline-block;font-size:10px;margin-left:4px;
+      background:rgba(236,72,153,0.1);color:var(--accent);
+      padding:1px 5px;border-radius:4px;vertical-align:middle;
     }
-    .empty-state-icon{font-size:52px;margin-bottom:14px;opacity:0.4}
-    .empty-state p{font-size:15px;margin-bottom:6px}
-    .empty-state .sub{font-size:13px;color:${THEME.subtle}}
-
-    /* Skeleton */
-    .sk-row{
-      display:flex;align-items:center;gap:14px;
-      padding:14px 18px;
-      background:${THEME.card};
-      border:1px solid ${THEME.border};
-      border-radius:14px;
-      animation:skeleton-pulse 1.8s ease-in-out infinite;
+    .file-meta{font-size:11px;color:var(--subtle);margin-top:2px;display:flex;gap:10px;flex-wrap:wrap}
+    .btn{
+      display:inline-flex;align-items:center;padding:6px 14px;border-radius:8px;
+      font-size:12px;font-weight:600;transition:all .15s;white-space:nowrap;border:none;cursor:pointer;
     }
-    .sk-icon{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,0.05)}
-    .sk-lines{flex:1}
-    .sk-line{height:12px;background:rgba(255,255,255,0.05);border-radius:6px;margin-bottom:8px}
-    .sk-line:first-child{width:55%;height:14px}
-    .sk-line:last-child{width:30%;height:10px;margin-bottom:0}
-    .sk-btn{width:60px;height:34px;background:rgba(255,255,255,0.05);border-radius:10px}
-    @keyframes skeleton-pulse{
-      0%,100%{opacity:0.4}
-      50%{opacity:0.7}
-    }
-
-    @media(max-width:640px){
-      .hero{padding:32px 16px 24px}
-      .hero h1{font-size:22px}
-      .file-row{flex-wrap:wrap;padding:12px 14px;gap:10px}
-      .file-actions{width:100%}
-      .file-actions .btn{flex:1;text-align:center;justify-content:center}
+    .btn-dl{background:linear-gradient(135deg,var(--accent),#db2777);color:#fff}
+    .btn-dl:hover{transform:translateY(-1px);box-shadow:0 4px 16px rgba(236,72,153,0.25)}
+    .empty{text-align:center;padding:60px 20px;color:var(--subtle)}
+    .empty-icon{font-size:40px;margin-bottom:10px;opacity:.5}
+    .empty p{font-size:14px}
+    footer{text-align:center;padding:16px;font-size:11px;color:#52525b;border-top:1px solid rgba(255,255,255,0.04)}
+    footer a:hover{color:var(--muted)}
+    @media(max-width:540px){
+      .file-row{flex-wrap:wrap}
+      .file-actions{width:100%;display:flex;gap:8px}
+      .file-actions .btn{flex:1;justify-content:center}
+      .toolbar{flex-direction:column;align-items:flex-start}
     }
   </style>
 </head>
 <body>
-  <div class="ambient-bg">
-    <div class="ambient-orb"></div>
-    <div class="particle"></div><div class="particle"></div><div class="particle"></div><div class="particle"></div><div class="particle"></div>
+<nav class="nav">
+  <a href="/" class="nav-logo">temp<span>media</span></a>
+  <a href="/login" class="nav-link">管理</a>
+</nav>
+<div class="container">
+  <div class="cat-tabs" id="catTabs">
+    <button class="cat-tab active" data-cat="">全部</button>
+    <button class="cat-tab" data-cat="video">🎬 视频</button>
+    <button class="cat-tab" data-cat="image">🖼️ 图片</button>
+    <button class="cat-tab" data-cat="audio">🎵 音频</button>
+    <button class="cat-tab" data-cat="archive">📦 压缩包</button>
+    <button class="cat-tab" data-cat="script">📜 脚本</button>
+    <button class="cat-tab" data-cat="document">📄 文档</button>
+    <button class="cat-tab" data-cat="other">📎 其他</button>
   </div>
-
-  <nav class="nav">
-    <a href="/" class="nav-logo">temp<span>media</span></a>
-    <div class="nav-links">
-      <a href="/login" class="nav-link">管理</a>
-    </div>
-  </nav>
-
-  <div class="hero">
-    <div class="hero-icon">&#128451;&#65039;</div>
-    <h1>临时文件</h1>
-    <p>安全分享 · 自动过期 · 即用即走</p>
-    <div class="hero-actions">
-      <a href="/login" class="btn btn-primary">管理文件</a>
-      <a href="/" class="btn btn-ghost">刷新列表</a>
-    </div>
+  <div class="toolbar">
+    <div class="stat-bar" id="statBar"><span>加载中...</span></div>
+    <select class="sort-select" id="sortSelect">
+      <option value="newest">🕐 最新优先</option>
+      <option value="oldest">🕐 最早优先</option>
+      <option value="largest">📦 最大优先</option>
+      <option value="smallest">📦 最小优先</option>
+    </select>
   </div>
+  <div class="file-list" id="fileList"></div>
+</div>
+<footer>
+  <a href="/login">管理入口</a> &middot; 临时文件自动过期 &middot; ♾️ 永久保留
+</footer>
+<script>
+(function(){
+  const catIcons = { video:'🎬', image:'🖼️', audio:'🎵', archive:'📦', script:'📜', document:'📄', other:'📎' };
+  const U = ['B','KB','MB','GB','TB'];
+  function F(b){if(!b)return'';var k=1000,i=Math.floor(Math.log(b)/Math.log(k));return Math.round(b/Math.pow(k,i)*10)/10+' '+U[i];}
+  function D(v){if(!v)return'';var d=new Date(v);return isNaN(d.getTime())?'':d.toLocaleString('zh-CN');}
 
-  <div class="stats-bar" id="statsBar" style="display:none">
-    <span id="statSize">-</span>
-    <span class="stat-dot"></span>
-    <span id="statCount">-</span>
-    <span class="stat-dot"></span>
-    <span>自动过期</span>
-  </div>
+  // Initial data from server
+  var allItems = ${itemsJSON};
+  var currentCategory = '';
+  var currentSort = 'newest';
 
-  <div class="container file-section">
-    <div class="section-header">
-      <h2>共享文件</h2>
-      <span class="section-count" id="sectionCount">加载中...</span>
-    </div>
-    <div class="file-list" id="fileList">
-      <div class="sk-row"><div class="sk-icon"></div><div class="sk-lines"><div class="sk-line"></div><div class="sk-line"></div></div><div class="sk-btn"></div></div>
-      <div class="sk-row"><div class="sk-icon"></div><div class="sk-lines"><div class="sk-line"></div><div class="sk-line"></div></div><div class="sk-btn"></div></div>
-      <div class="sk-row"><div class="sk-icon"></div><div class="sk-lines"><div class="sk-line"></div><div class="sk-line"></div></div><div class="sk-btn"></div></div>
-    </div>
-  </div>
+  // Fetch fresh data
+  fetch('/api/public-files').then(function(r){return r.json();}).then(function(d){
+    if(d.items && d.items.length) allItems = d.items;
+    render();
+  }).catch(function(){ render(); });
 
-  <footer class="page-footer">
-    <p>临时文件服务 &middot; Powered by Cloudflare</p>
-    <div class="page-footer-links">
-      <a href="/login">管理入口</a>
-    </div>
-  </footer>
+  // Category tabs
+  document.getElementById('catTabs').addEventListener('click', function(e){
+    var btn = e.target.closest('.cat-tab');
+    if(!btn) return;
+    currentCategory = btn.dataset.cat || '';
+    document.querySelectorAll('.cat-tab').forEach(function(b){ b.classList.toggle('active', b===btn); });
+    render();
+  });
 
-  <script>
-    var SIZE_UNITS = ['B','KB','MB','GB'];
-    function fmtBytes(bytes) {
-      if (!bytes) return '';
-      var k=1024,i=Math.floor(Math.log(bytes)/Math.log(k));
-      return Math.round(bytes/Math.pow(k,i)*100)/100+' '+SIZE_UNITS[i];
+  // Sort
+  document.getElementById('sortSelect').addEventListener('change', function(){
+    currentSort = this.value;
+    render();
+  });
+
+  function render(){
+    var filtered = allItems.slice();
+    if(currentCategory){
+      filtered = filtered.filter(function(f){ return f.category === currentCategory; });
     }
-    function fmtDate(val){
-      if(!val)return'';
-      var d=new Date(val);
-      return isNaN(d.getTime())?'':d.toLocaleString('zh-CN');
-    }
-    function iconFor(fn){
-      var ext=(fn||'').split('.').pop().toLowerCase();
-      var m={mp4:'🎬',webm:'🎬',mkv:'🎬',mov:'🎬',avi:'🎬',jpg:'🖼️',jpeg:'🖼️',png:'🖼️',gif:'🖼️',webp:'🖼️',svg:'🖼️',bmp:'🖼️',mp3:'🎵',wav:'🎵',flac:'🎵',ogg:'🎵',zip:'📦',rar:'📦','7z':'📦',gz:'📦',tar:'📦',pdf:'📄',doc:'📄',docx:'📄',xls:'📄',xlsx:'📄',ppt:'📄',pptx:'📄',exe:'⚙️',msi:'⚙️',apk:'⚙️',dmg:'⚙️',deb:'⚙️'};
-      return m[ext]||'📎';
-    }
-
-    fetch('/api/public-files').then(function(r){return r.json()}).then(function(d){
-      document.getElementById('sectionCount').textContent = d.items.length ? d.items.length + ' 个文件' : '暂无文件';
-      var list = document.getElementById('fileList');
-      if (!d.items.length){
-        list.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📥</div><p>暂无共享文件</p><div class="sub">上传文件后将自动出现在这里</div></div>';
-        return;
+    // Sort
+    filtered.sort(function(a,b){
+      switch(currentSort){
+        case 'oldest': return (a.uploadedAt?new Date(a.uploadedAt).getTime():0) - (b.uploadedAt?new Date(b.uploadedAt).getTime():0);
+        case 'largest': return b.size - a.size;
+        case 'smallest': return a.size - b.size;
+        default: return (b.uploadedAt?new Date(b.uploadedAt).getTime():0) - (a.uploadedAt?new Date(a.uploadedAt).getTime():0);
       }
-      list.innerHTML = '';
-      var totalSize = 0;
-      d.items.forEach(function(item){
-        totalSize += (item.size||0);
-        var row = document.createElement('div');
-        row.className = 'file-row';
-        row.innerHTML =
-          '<div class="file-icon">'+iconFor(item.filename)+'</div>'+
-          '<div class="file-info">'+
-            '<div class="file-name">'+(item.filename||item.key)+'</div>'+
-            '<div class="file-meta"><span>'+fmtBytes(item.size)+'</span>'+(item.uploadedAt?'<span>'+fmtDate(item.uploadedAt)+'</span>':'')+'</div>'+
-          '</div>'+
-          '<div class="file-actions">'+
-            (item.directDlUrl ? '<a class="btn btn-primary btn-sm" href="'+item.directDlUrl+'">下载</a>' : '')+
-            (item.shortUrl ? '<a class="btn btn-ghost btn-sm" href="'+item.shortUrl+'">预览</a>' : '')+
-          '</div>';
-        list.appendChild(row);
-      });
-
-      var bar = document.getElementById('statsBar');
-      document.getElementById('statSize').textContent = fmtBytes(totalSize);
-      document.getElementById('statCount').textContent = d.items.length + ' 个文件';
-      bar.style.display = '';
-    }).catch(function(){
-      document.getElementById('fileList').innerHTML = '<div class="empty-state"><div class="empty-state-icon">⚠</div><p>加载失败</p><div class="sub">请刷新页面重试</div></div>';
     });
-  </script>
+
+    var totalSize = 0;
+    filtered.forEach(function(f){ totalSize += f.size||0; });
+
+    document.getElementById('statBar').innerHTML = filtered.length
+      ? '<span>'+filtered.length+' 个文件</span><span class="stat-dot"></span><span>'+F(totalSize)+'</span>'
+      : '<span>暂无文件</span>';
+
+    var list = document.getElementById('fileList');
+    if(!filtered.length){
+      list.innerHTML = '<div class="empty"><div class="empty-icon">📭</div><p>暂无共享文件</p></div>';
+      return;
+    }
+
+    var html = '';
+    filtered.forEach(function(f){
+      var icon = catIcons[f.category] || '📎';
+      var permBadge = f.permanent ? '<span class="perm-badge">♾️</span>' : '';
+      var dl = f.directDlUrl ? '<a class="btn btn-dl" href="'+f.directDlUrl.replace(/"/g,'&quot;')+'">下载</a>' : '';
+      html += '<a class="file-row" href="'+(f.directDlUrl||'#').replace(/"/g,'&quot;')+'">'+
+        '<div class="file-icon">'+icon+'</div>'+
+        '<div class="file-info">'+
+          '<div class="file-name">'+
+            (f.filename||f.key||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+
+            permBadge+
+          '</div>'+
+          '<div class="file-meta">'+
+            '<span>'+F(f.size)+'</span>'+
+            (f.uploadedAt ? '<span>'+D(f.uploadedAt)+'</span>' : '')+
+          '</div>'+
+        '</div>'+
+        '<div class="file-actions">'+dl+'</div>'+
+      '</a>';
+    });
+    list.innerHTML = html;
+  }
+})();
+</script>
 </body>
 </html>`;
 }
@@ -661,6 +650,8 @@ function adminStyles() {
     .btn-outline:hover{background:rgba(255,255,255,0.04);border-color:var(--border-hover);color:var(--text)}
     .btn-danger{background:var(--danger);color:#fff}
     .btn-danger:hover{background:var(--danger-hover);transform:translateY(-1px)}
+    .btn-delete-confirm{background:#ef4444;color:#fff;animation:pulse-confirm 0.8s ease-in-out infinite alternate}
+    @keyframes pulse-confirm{from{box-shadow:0 0 0 0 rgba(239,68,68,0.4)}to{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
     .btn-xs{padding:5px 10px;font-size:11px;border-radius:7px}
     .btn-sm{padding:7px 13px;font-size:12px;border-radius:8px}
     .btn-group{display:flex;gap:6px;flex-wrap:wrap}
@@ -712,6 +703,34 @@ function adminStyles() {
       font-size:12px;color:var(--muted);margin-top:6px;font-weight:500;
     }
 
+    /* Resume section */
+    .resume-section { border-color: rgba(236,72,153,0.25); }
+    .resume-item {
+      display:flex;align-items:center;justify-content:space-between;gap:12px;
+      padding:14px 16px;margin-bottom:8px;
+      background:rgba(255,255,255,0.02);
+      border:1px solid var(--border);border-radius:var(--radius-sm);
+      transition:border-color 0.15s;
+    }
+    .resume-item:hover { border-color: var(--border-hover); }
+    .resume-info { flex:1;min-width:0; }
+    .resume-name {
+      font-size:14px;font-weight:600;color:var(--text);
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    }
+    .resume-meta {
+      font-size:11px;color:var(--muted);margin-top:3px;
+      display:flex;gap:12px;flex-wrap:wrap;
+    }
+    .resume-bar-wrap {
+      width:120px;height:6px;background:rgba(255,255,255,0.06);
+      border-radius:3px;overflow:hidden;flex-shrink:0;
+    }
+    .resume-bar-inner {
+      height:100%;background:var(--accent-gradient);
+      border-radius:3px;transition:width 0.3s ease;
+    }
+
     .link-list{display:grid;gap:8px;margin-top:14px}
     .link-item{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -749,6 +768,14 @@ function adminStyles() {
     .badge-danger{background:rgba(239,68,68,0.1);color:#fca5a5}
     .badge-warning{background:rgba(245,158,11,0.1);color:#fcd34d}
     .badge-success{background:rgba(34,197,94,0.1);color:#86efac}
+
+    .cat-tab{
+      background:rgba(255,255,255,0.02);color:var(--muted);
+      border:1px solid var(--border);border-radius:8px;
+      transition:all 0.15s;
+    }
+    .cat-tab:hover{background:rgba(255,255,255,0.04);color:var(--text)}
+    .cat-tab.active{background:rgba(236,72,153,0.12);color:var(--accent);border-color:rgba(236,72,153,0.25)}
 
     .toast{
       position:fixed;bottom:24px;right:24px;z-index:999;
@@ -830,7 +857,7 @@ function adminPage() {
   const body = `
   <div class="page-header">
     <h1>文件管理</h1>
-    <div class="sub">单文件 1GB，总上限 5GB，默认 1 天后自动删除</div>
+    <div class="sub">单文件 <span id="headerMaxFile">-</span>，总上限 <span id="headerMaxTotal">-</span>，默认 <span id="headerTtl">-</span> 后自动删除</div>
   </div>
   <div class="page-body">
 
@@ -886,6 +913,29 @@ function adminPage() {
         <input id="groupId" placeholder="留空则自动生成" />
       </div>
     </div>
+    <div class="form-row" style="margin-top: 12px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);cursor:pointer;">
+        <input type="checkbox" id="permanentUpload" style="accent-color:var(--accent);" />
+        永久保留
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--accent);cursor:pointer;">
+        <input type="checkbox" id="toR2Upload" style="accent-color:var(--accent);" />
+        🖼 同步图床(R2)
+      </label>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <label for="uploadCategory" style="font-size:12px;color:var(--muted);white-space:nowrap;">分类</label>
+        <select id="uploadCategory" style="padding:6px 10px;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;">
+          <option value="">自动检测</option>
+          <option value="video">🎬 视频</option>
+          <option value="image">🖼️ 图片</option>
+          <option value="audio">🎵 音频</option>
+          <option value="archive">📦 压缩包</option>
+          <option value="script">📜 脚本/代码</option>
+          <option value="document">📄 文档</option>
+          <option value="other">📎 其他</option>
+        </select>
+      </div>
+    </div>
     <div style="margin-top: 14px;">
       <label>选择文件</label>
       <div class="drop-zone" id="dropZone">
@@ -903,9 +953,50 @@ function adminPage() {
         <div class="progress-fill" id="uploadProgressBar"></div>
       </div>
       <div class="progress-text" id="uploadProgressText"></div>
+      <div id="tokenDisplay" style="display:none;margin-top:10px;padding:10px 14px;background:rgba(236,72,153,0.08);border:1px solid rgba(236,72,153,0.2);border-radius:10px;">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">上传令牌（可用于续传）</div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <code id="tokenCode" style="flex:1;font-size:12px;color:var(--accent);word-break:break-all;font-family:monospace;"></code>
+          <button class="btn btn-xs" id="copyToken" style="flex-shrink:0;">复制</button>
+        </div>
+      </div>
     </div>
     <div class="log-box" id="log" style="margin-top: 14px;"></div>
     <div class="link-list" id="links"></div>
+  </section>
+
+  <!-- 图床文件(R2) -->
+  <section class="card" id="r2Section">
+    <div class="card-header">
+      <div>
+        <h2>🖼 图床文件 (R2)</h2>
+        <p>已同步到 R2 图床的文件，复制 URL 用于博客文章</p>
+      </div>
+      <button class="btn btn-ghost btn-xs" id="r2Refresh">刷新</button>
+    </div>
+    <div id="r2FileList" style="margin-top:12px;font-size:13px;">加载中...</div>
+  </section>
+
+  <!-- 断点续传 -->
+  <section class="card resume-section" id="resumeSection" style="display:none">
+    <div class="card-header">
+      <div>
+        <h2>🔄 断点续传</h2>
+        <p id="resumeDesc">检测到未完成的上传，可以继续</p>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-ghost btn-xs" id="resumeRefresh">刷新状态</button>
+        <button class="btn btn-ghost btn-xs" id="resumeDismiss" style="color:var(--muted)">忽略</button>
+      </div>
+    </div>
+    <div id="resumeList"></div>
+    <div style="margin-top:12px;">
+      <label style="font-size:12px;color:var(--muted);">手动输入上传令牌</label>
+      <div style="display:flex;gap:8px;margin-top:4px;">
+        <input id="resumeTokenInput" placeholder="粘贴 upload token..." style="flex:1;padding:8px 12px;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;font-family:monospace;" />
+        <button class="btn btn-primary btn-xs" id="resumeManual" style="flex-shrink:0;">查询</button>
+      </div>
+    </div>
   </section>
 
   <section class="card">
@@ -919,11 +1010,22 @@ function adminPage() {
         <button class="btn btn-primary btn-xs" id="loadMoreFiles">加载更多</button>
       </div>
     </div>
+    <div id="categoryTabs" style="display:flex;gap:6px;flex-wrap:wrap;padding:0 0 12px 0;border-bottom:1px solid var(--border);margin-bottom:0;">
+      <button class="btn btn-xs cat-tab active" data-cat="">全部</button>
+      <button class="btn btn-xs cat-tab" data-cat="video">🎬 视频</button>
+      <button class="btn btn-xs cat-tab" data-cat="image">🖼️ 图片</button>
+      <button class="btn btn-xs cat-tab" data-cat="audio">🎵 音频</button>
+      <button class="btn btn-xs cat-tab" data-cat="archive">📦 压缩包</button>
+      <button class="btn btn-xs cat-tab" data-cat="script">📜 脚本</button>
+      <button class="btn btn-xs cat-tab" data-cat="document">📄 文档</button>
+      <button class="btn btn-xs cat-tab" data-cat="other">📎 其他</button>
+    </div>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>文件</th>
+            <th style="width:70px">分类</th>
             <th>大小</th>
             <th>上传</th>
             <th>到期</th>
@@ -960,11 +1062,16 @@ function adminPage() {
     const progressWrap = document.getElementById('progressWrap');
     const uploadProgressBar = document.getElementById('uploadProgressBar');
     const uploadProgressText = document.getElementById('uploadProgressText');
+    const permanentCheckbox = document.getElementById('permanentUpload');
+    const toR2Checkbox = document.getElementById('toR2Upload');
+    const uploadCategorySelect = document.getElementById('uploadCategory');
+    const categoryTabs = document.getElementById('categoryTabs');
     let filesCursor = null;
     let filesLoading = false;
     let loadedCount = 0;
     let uploading = false;
     let maxTotal = 0;
+    let currentCategory = '';
 
     const toastEl = document.createElement('div');
     toastEl.className = 'toast';
@@ -995,7 +1102,67 @@ function adminPage() {
       }
     });
     fileInput.addEventListener('change', updateFileCount);
-    const MAX_FILE_BYTES = 3006477107;
+    var MAX_FILE_BYTES = 3006477107;
+
+    // Simple HTML escape for browser-side use
+    function escapeHtml(s) {
+      return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ── Resume / localStorage helpers ────────────────────────────────────
+
+    const LS_KEY = 'tm_uploads';
+    const tokenDisplay = document.getElementById('tokenDisplay');
+    const tokenCode = document.getElementById('tokenCode');
+    const copyTokenBtn = document.getElementById('copyToken');
+    const resumeSection = document.getElementById('resumeSection');
+    const resumeList = document.getElementById('resumeList');
+    const resumeDesc = document.getElementById('resumeDesc');
+    const resumeTokenInput = document.getElementById('resumeTokenInput');
+    const resumeManualBtn = document.getElementById('resumeManual');
+    const resumeRefreshBtn = document.getElementById('resumeRefresh');
+    const resumeDismissBtn = document.getElementById('resumeDismiss');
+
+    function loadUploadStates() {
+      try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch(_) { return {}; }
+    }
+    function saveUploadStates(states) {
+      try { localStorage.setItem(LS_KEY, JSON.stringify(states)); } catch(_) {}
+    }
+    function saveUploadState(token, state) {
+      const states = loadUploadStates();
+      states[token] = { ...state, savedAt: Date.now() };
+      saveUploadStates(states);
+    }
+    function removeUploadState(token) {
+      const states = loadUploadStates();
+      delete states[token];
+      saveUploadStates(states);
+    }
+
+    // Token display + copy
+    function showToken(token) {
+      tokenCode.textContent = token;
+      tokenDisplay.style.display = 'block';
+    }
+    function hideToken() {
+      tokenDisplay.style.display = 'none';
+    }
+    copyTokenBtn.addEventListener('click', () => {
+      const t = tokenCode.textContent;
+      if (!t) return;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(t).then(() => showToast('令牌已复制')).catch(() => showToast(t));
+      } else {
+        // Mobile fallback: select and copy
+        const range = document.createRange();
+        range.selectNodeContents(tokenCode);
+        const sel = window.getSelection();
+        sel.removeAllRanges(); sel.addRange(range);
+        try { document.execCommand('copy'); showToast('令牌已复制'); } catch(_) { showToast(t); }
+        sel.removeAllRanges();
+      }
+    });
 
     function log(message) {
       logEl.textContent += message + "\\n";
@@ -1004,7 +1171,7 @@ function adminPage() {
     function formatBytes(bytes) {
       if (!Number.isFinite(bytes)) return '-';
       if (bytes === 0) return '0 B';
-      const k = 1024;
+      const k = 1000;
       const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
       const i = Math.floor(Math.log(bytes) / Math.log(k));
       const value = Math.round(bytes / Math.pow(k, i) * 100) / 100;
@@ -1054,7 +1221,7 @@ function adminPage() {
     function renderEmptyRow() {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 6; td.dataset.label = ''; td.style.textAlign = 'center';
+      td.colSpan = 7; td.dataset.label = ''; td.style.textAlign = 'center';
       td.style.padding = '40px'; td.style.color = 'var(--muted)';
       td.innerHTML = '&#128229;<div style="margin-top:8px;font-size:13px">暂无文件</div>';
       tr.appendChild(td);
@@ -1072,9 +1239,21 @@ function adminPage() {
         link.href = item.viewUrl; link.target = '_blank'; link.textContent = item.filename; link.style.color = 'var(--accent)';
         nameWrap.appendChild(link);
       } else { nameWrap.textContent = item.filename; }
+      if (item.permanent) {
+        const permBadge = document.createElement('span');
+        permBadge.className = 'badge'; permBadge.textContent = '♾️';
+        permBadge.style.cssText = 'background:rgba(236,72,153,0.1);color:var(--accent);margin-left:6px;font-size:11px;';
+        nameWrap.appendChild(permBadge);
+      }
       const sub = document.createElement('div');
       sub.className = 'cell-sub'; sub.textContent = item.key;
       nameTd.appendChild(nameWrap); nameTd.appendChild(sub);
+
+      const catTd = document.createElement('td');
+      catTd.dataset.label = '分类';
+      const catIcons = { video:'🎬', image:'🖼️', audio:'🎵', archive:'📦', script:'📜', document:'📄', other:'📎' };
+      catTd.textContent = (catIcons[item.category] || '📎') + ' ';
+      catTd.style.fontSize = '15px'; catTd.style.textAlign = 'center';
 
       const sizeTd = document.createElement('td');
       sizeTd.dataset.label = '大小'; sizeTd.textContent = formatBytes(item.size);
@@ -1127,9 +1306,12 @@ function adminPage() {
       actionsTd.appendChild(b('+1天','btn btn-outline btn-xs','extend',{key:encodeURIComponent(item.key),days:'1'}));
       actionsTd.appendChild(b('+3天','btn btn-outline btn-xs','extend',{key:encodeURIComponent(item.key),days:'3'}));
       actionsTd.appendChild(b('+5天','btn btn-outline btn-xs','extend',{key:encodeURIComponent(item.key),days:'5'}));
+      if (!item.permanent) {
+        actionsTd.appendChild(b('♾️ 永久','btn btn-accent btn-xs','permanent',{key:encodeURIComponent(item.key)}));
+      }
       actionsTd.appendChild(b('删除','btn btn-danger btn-xs','delete',{key:encodeURIComponent(item.key)}));
 
-      tr.appendChild(nameTd); tr.appendChild(sizeTd); tr.appendChild(uploadedTd);
+      tr.appendChild(nameTd); tr.appendChild(catTd); tr.appendChild(sizeTd); tr.appendChild(uploadedTd);
       tr.appendChild(expTd); tr.appendChild(remainingTd); tr.appendChild(actionsTd);
       filesBody.appendChild(tr);
     }
@@ -1138,7 +1320,8 @@ function adminPage() {
       if (filesLoading) return;
       filesLoading = true;
       if (reset) clearFiles();
-      const url = filesCursor ? '/api/files?cursor=' + encodeURIComponent(filesCursor) : '/api/files';
+      let url = filesCursor ? '/api/files?cursor=' + encodeURIComponent(filesCursor) : '/api/files';
+      if (currentCategory) url += (url.includes('?') ? '&' : '?') + 'category=' + encodeURIComponent(currentCategory);
       const res = await fetch(url);
       if (!res.ok) { filesLoading = false; filesSummaryEl.textContent = '加载失败 (' + res.status + ')'; return; }
       const data = await res.json();
@@ -1151,10 +1334,38 @@ function adminPage() {
       filesLoading = false;
     }
 
+    // ── Two-tap delete confirmation (no window.confirm — Brave/phone compatible) ──
+    let pendingDeleteKey = null;
+    let pendingDeleteBtn = null;
+    let pendingDeleteTimer = null;
+
+    function clearPendingDelete() {
+      if (pendingDeleteBtn) {
+        pendingDeleteBtn.textContent = '删除';
+        pendingDeleteBtn.classList.remove('btn-delete-confirm');
+        pendingDeleteBtn = null;
+      }
+      pendingDeleteKey = null;
+      if (pendingDeleteTimer) { clearTimeout(pendingDeleteTimer); pendingDeleteTimer = null; }
+    }
+
+    // Click anywhere on the page clears pending delete
+    document.addEventListener('click', function(e) {
+      if (pendingDeleteBtn && !pendingDeleteBtn.contains(e.target)) {
+        clearPendingDelete();
+      }
+    });
+
     filesBody.addEventListener('click', async (event) => {
       const btn = event.target.closest('button');
-      if (!btn) return;
+      if (!btn) { clearPendingDelete(); return; }
       const action = btn.dataset.action;
+
+      // Clicking any non-delete button clears pending delete
+      if (action !== 'delete' && pendingDeleteBtn && btn !== pendingDeleteBtn) {
+        clearPendingDelete();
+      }
+
       if (action === 'view' || action === 'download') {
         const url = btn.dataset.url; if (url) window.open(url, '_blank'); return;
       }
@@ -1163,21 +1374,49 @@ function adminPage() {
       if (action === 'shorten') {
         const key = decodeURIComponent(btn.dataset.key || '');
         const res = await fetch('/api/files/shorten', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key}) });
-        if (res.ok) await loadFiles(true);
+        if (res.ok) { showToast('短链已生成'); await loadFiles(true); }
+        else showToast('操作失败 (' + res.status + ')');
         return;
       }
       if (action === 'extend') {
         const key = decodeURIComponent(btn.dataset.key || '');
         const days = Number(btn.dataset.days || 0);
         const res = await fetch('/api/files/extend', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key,days}) });
-        if (res.ok) await loadFiles(true);
+        if (res.ok) { showToast('已延期 ' + days + ' 天'); await loadFiles(true); }
+        else showToast('操作失败 (' + res.status + ')');
+        return;
+      }
+      if (action === 'permanent') {
+        const key = decodeURIComponent(btn.dataset.key || '');
+        const res = await fetch('/api/files/permanent', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key}) });
+        if (res.ok) { await loadFiles(true); showToast('已设为永久保留 ♾️'); }
+        else showToast('操作失败 (' + res.status + ')');
         return;
       }
       if (action === 'delete') {
         const key = decodeURIComponent(btn.dataset.key || '');
-        if (!window.confirm('确定要删除这个文件吗？')) return;
+        // Two-tap confirmation: first tap arms, second tap fires
+        if (pendingDeleteKey !== key) {
+          clearPendingDelete();
+          pendingDeleteKey = key;
+          pendingDeleteBtn = btn;
+          btn.textContent = '确认删除?';
+          btn.classList.add('btn-delete-confirm');
+          pendingDeleteTimer = setTimeout(clearPendingDelete, 3000);
+          return;
+        }
+        // Second tap — execute
+        clearPendingDelete();
+        btn.disabled = true;
         const res = await fetch('/api/files/delete', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key}) });
-        if (res.ok) { await loadFiles(true); await refreshStatus(); }
+        if (res.ok) {
+          showToast('已删除');
+          await loadFiles(true);
+          await refreshStatus();
+        } else {
+          showToast('删除失败 (' + res.status + ')');
+          btn.disabled = false;
+        }
       }
     });
 
@@ -1203,28 +1442,50 @@ function adminPage() {
       const total = used + reserved;
       const maxTotalBytes = data.maxTotalBytes || 0;
       maxTotal = maxTotalBytes;
+      MAX_FILE_BYTES = data.maxFileBytes || 3006477107;
       const percent = maxTotalBytes ? Math.min(100, Math.round(total / maxTotalBytes * 100)) : 0;
       statusTotalEl.textContent = formatBytes(total);
       statusBreakdownEl.textContent = '已用 ' + formatBytes(used) + ' · 预留 ' + formatBytes(reserved);
       statusLimitEl.textContent = formatBytes(maxTotalBytes);
       statusPercentEl.textContent = percent + '%';
-      statusMaxFileEl.textContent = formatBytes(data.maxFileBytes || 0);
+      statusMaxFileEl.textContent = formatBytes(MAX_FILE_BYTES);
       statusTtlEl.textContent = '保留 ' + formatDuration(data.mediaTtlSeconds);
       usageBarEl.style.width = percent + '%';
-      statusNoteEl.textContent = percent + '% · 最大单文件 ' + formatBytes(data.maxFileBytes);
+      statusNoteEl.textContent = percent + '% · 最大单文件 ' + formatBytes(MAX_FILE_BYTES);
+      // Update header
+      var hf = document.getElementById('headerMaxFile');
+      var ht = document.getElementById('headerMaxTotal');
+      var htl = document.getElementById('headerTtl');
+      if (hf) hf.textContent = formatBytes(MAX_FILE_BYTES);
+      if (ht) ht.textContent = formatBytes(maxTotalBytes);
+      if (htl) htl.textContent = formatDuration(data.mediaTtlSeconds);
       } catch(e) { statusNoteEl.textContent = '状态加载异常: ' + e.message; }
     }
 
     async function startUpload(file, groupId) {
-      const res = await fetch('/api/uploads/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({filename:file.name,size:file.size,contentType:file.type,groupId}) });
+      const permanent = permanentCheckbox.checked;
+      const category = uploadCategorySelect.value;
+      const res = await fetch('/api/uploads/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({filename:file.name,size:file.size,contentType:file.type,groupId,permanent,category,toR2:toR2Checkbox.checked}) });
       if (!res.ok) throw new Error(await res.text());
       return res.json();
     }
-    async function uploadPart(uploadToken, key, uploadId, partNumber, chunk) {
-      const params = 'uploadToken='+encodeURIComponent(uploadToken)+'&key='+encodeURIComponent(key)+'&uploadId='+encodeURIComponent(uploadId)+'&partNumber='+partNumber;
-      const res = await fetch('/api/uploads/part?'+params, { method:'POST', body:chunk });
-      if (!res.ok) throw new Error(await res.text());
-      return res.json();
+    async function uploadPart(uploadToken, key, uploadId, partNumber, chunk, retries = 3) {
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          const params = 'uploadToken='+encodeURIComponent(uploadToken)+'&key='+encodeURIComponent(key)+'&uploadId='+encodeURIComponent(uploadId)+'&partNumber='+partNumber;
+          const res = await fetch('/api/uploads/part?'+params, { method:'POST', body:chunk });
+          if (!res.ok) throw new Error(await res.text());
+          return await res.json();
+        } catch (e) {
+          if (attempt < retries) {
+            const delay = Math.min(1000 * Math.pow(2, attempt), 8000);
+            log('分片 ' + partNumber + ' 失败，' + (delay/1000) + '秒后重试(' + (attempt+1) + '/' + retries + '): ' + e.message);
+            await new Promise(r => setTimeout(r, delay));
+          } else {
+            throw e;
+          }
+        }
+      }
     }
     async function completeUpload(uploadToken, parts) {
       const res = await fetch('/api/uploads/complete', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({uploadToken,parts}) });
@@ -1233,19 +1494,32 @@ function adminPage() {
     }
     async function uploadFile(file, groupId, bytesOffset) {
       const start = await startUpload(file, groupId);
+      const uploadToken = start.uploadToken;
       const partSize = start.partSize;
       const totalParts = Math.ceil(file.size / partSize);
       const parts = [];
       let uploadedBytes = 0;
       const CONCURRENT = 3;
       const tasks = [];
+
+      // Show token for possible resume
+      showToken(uploadToken);
+      log('令牌: ' + uploadToken + '（可用于续传）');
+
+      // Save initial state
+      saveUploadState(uploadToken, {
+        key: start.key, groupId: start.groupId || groupId,
+        filename: file.name, size: file.size, totalParts,
+        partSize, completedParts: [], bytesOffset
+      });
+
       for (let pn = 1; pn <= totalParts; pn++) {
         tasks.push({ partNumber: pn, chunk: file.slice((pn-1)*partSize, Math.min(pn*partSize, file.size)) });
       }
       for (let i = 0; i < tasks.length; i += CONCURRENT) {
         const batch = tasks.slice(i, i + CONCURRENT);
         const results = await Promise.all(batch.map((t) =>
-          uploadPart(start.uploadToken, start.key, start.uploadId, t.partNumber, t.chunk).then((r) => {
+          uploadPart(uploadToken, start.key, start.uploadId, t.partNumber, t.chunk).then((r) => {
             uploadedBytes += t.chunk.size;
             const overall = bytesOffset + uploadedBytes;
             const pct = maxTotal > 0 ? Math.round(overall / maxTotal * 100) : 0;
@@ -1255,10 +1529,24 @@ function adminPage() {
           })
         ));
         parts.push(...results);
+
+        // Save progress after each batch (enables resume)
+        const doneParts = tasks.slice(0, i + CONCURRENT).map(t => t.partNumber);
+        saveUploadState(uploadToken, {
+          key: start.key, groupId: start.groupId || groupId,
+          filename: file.name, size: file.size, totalParts,
+          partSize, completedParts: doneParts, bytesOffset
+        });
+
         log('分片 ' + (i+1) + '-' + Math.min(i+CONCURRENT,totalParts) + '/' + totalParts + ' : ' + file.name);
       }
       const sortedParts = parts.sort((a,b) => a.partNumber-b.partNumber).map((p) => ({ partNumber:p.partNumber, etag:p.etag }));
-      const complete = await completeUpload(start.uploadToken, sortedParts);
+      const complete = await completeUpload(uploadToken, sortedParts);
+
+      // Upload complete — clear saved state
+      removeUploadState(uploadToken);
+      hideToken();
+
       return { ...complete, groupId: start.groupId, size: file.size };
     }
 
@@ -1272,6 +1560,9 @@ function adminPage() {
       linksEl.textContent = ''; logEl.textContent = '';
       progressWrap.classList.add('active');
       uploadProgressBar.style.width = '0%'; uploadProgressText.textContent = '准备上传...';
+      // 防止手机锁屏导致上传中断
+      let wakeLock = null;
+      try { wakeLock = await navigator.wakeLock.request('screen'); log('屏幕常亮已开启'); } catch (_) {}
       let groupId = groupInput.value.trim();
       let totalUploaded = 0;
       try {
@@ -1286,18 +1577,307 @@ function adminPage() {
           addLinkItem('短链: ' + file.name, result.shortUrl);
           addLinkItem('直下: ' + file.name, result.directDlUrl);
           addLinkItem('分享: ' + file.name, result.sharePageUrl);
+          if (result.r2Url) addLinkItem('🖼 图床: ' + file.name, result.r2Url);
         }
         await refreshStatus();
         await loadFiles(true);
       } catch (err) { log('上传失败：' + (err.message || '未知错误')); }
       finally {
+        if (wakeLock) { try { await wakeLock.release(); } catch (_) {} }
         uploading = false; uploadBtn.disabled = false; uploadBtn.textContent = '开始上传';
         setTimeout(function () { progressWrap.classList.remove('active'); }, 1500);
       }
     });
 
+    // ── R2 图床文件列表 ────────────────────────────────────────────────
+    async function loadR2Files() {
+      const el = document.getElementById('r2FileList');
+      el.innerHTML = '加载中...';
+      try {
+        const res = await fetch('/api/r2-files');
+        const data = await res.json();
+        if (!data.enabled) {
+          el.innerHTML = '<div style="color:var(--muted)">R2 图床未启用（服务端未配置 R2_API_TOKEN）</div>';
+          return;
+        }
+        if (!data.files.length) {
+          el.innerHTML = '<div style="color:var(--muted)">暂无图床文件（上传时勾选"同步图床"即可添加）</div>';
+          return;
+        }
+        let html = '';
+        data.files.forEach(function (f) {
+          const name = f.key.split('/').pop();
+          const size = formatBytes(f.size);
+          html += '<div class="r2-file" data-url="' + f.url + '" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
+            '<span style="flex:1;min-width:200px;word-break:break-all;">' + escapeHtml(name) + ' <span style="color:var(--muted);font-size:11px;">' + size + '</span></span>' +
+            '<button class="btn btn-outline btn-xs r2-copy">复制URL</button>' +
+            '<a class="btn btn-outline btn-xs" href="' + f.url + '" target="_blank">预览</a>' +
+            '</div>';
+        });
+        el.innerHTML = html;
+        el.querySelectorAll('.r2-copy').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const url = btn.closest('.r2-file').getAttribute('data-url');
+            copyText(url);
+            btn.textContent = '已复制';
+            setTimeout(function () { btn.textContent = '复制URL'; }, 1500);
+          });
+        });
+      } catch (e) {
+        el.innerHTML = '<div style="color:var(--error)">加载失败: ' + escapeHtml(e.message) + '</div>';
+      }
+    }
+    document.getElementById('r2Refresh').addEventListener('click', loadR2Files);
+    loadR2Files();
+
+    // ── Resume upload logic ─────────────────────────────────────────────
+
+    async function fetchUploadStatus(token) {
+      const res = await fetch('/api/uploads/status?uploadToken=' + encodeURIComponent(token));
+      if (!res.ok) throw new Error('查询失败: ' + res.status);
+      return res.json();
+    }
+
+    function renderResumeList() {
+      const states = loadUploadStates();
+      const tokens = Object.keys(states);
+      if (!tokens.length) {
+        resumeSection.style.display = 'none';
+        return;
+      }
+      resumeSection.style.display = 'block';
+      resumeDesc.textContent = tokens.length + ' 个未完成的上传';
+
+      let html = '';
+      for (const token of tokens) {
+        const s = states[token];
+        const pct = s.totalParts > 0 ? Math.round(s.completedParts.length / s.totalParts * 100) : 0;
+        // Filter out completedParts that exceed totalParts (from old state)
+        const realCompleted = s.completedParts.filter(pn => pn <= s.totalParts);
+        html += '<div class="resume-item">' +
+          '<div class="resume-info">' +
+            '<div class="resume-name">' + escapeHtml(s.filename || s.key) + '</div>' +
+            '<div class="resume-meta">' +
+              '<span>' + formatBytes(s.size) + '</span>' +
+              '<span>' + realCompleted.length + '/' + s.totalParts + ' 分片</span>' +
+              '<span>' + pct + '%</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="resume-bar-wrap"><div class="resume-bar-inner" style="width:' + pct + '%"></div></div>' +
+          '<div style="display:flex;gap:6px;flex-shrink:0;">' +
+            '<button class="btn btn-primary btn-xs resume-btn" data-token="' + escapeHtml(token) + '">继续上传</button>' +
+            '<button class="btn btn-ghost btn-xs resume-discard" data-token="' + escapeHtml(token) + '" style="color:var(--muted);font-size:11px;">丢弃</button>' +
+          '</div>' +
+        '</div>';
+      }
+      resumeList.innerHTML = html;
+
+      // Bind buttons
+      resumeList.querySelectorAll('.resume-btn').forEach(btn => {
+        btn.addEventListener('click', () => resumeUpload(btn.dataset.token));
+      });
+      resumeList.querySelectorAll('.resume-discard').forEach(btn => {
+        btn.addEventListener('click', () => {
+          removeUploadState(btn.dataset.token);
+          renderResumeList();
+          showToast('已丢弃');
+        });
+      });
+    }
+
+    async function resumeUpload(token) {
+      const states = loadUploadStates();
+      const localState = states[token];
+      if (!localState) { showToast('未找到上传状态'); return; }
+
+      // Query server for actual uploaded parts (more reliable than localStorage)
+      let serverStatus;
+      try {
+        serverStatus = await fetchUploadStatus(token);
+      } catch (e) {
+        log('查询服务端状态失败: ' + e.message + '，使用本地记录');
+        serverStatus = null;
+      }
+
+      // Determine which parts need uploading
+      // Use server state when available (more accurate), fall back to localStorage
+      const uploadedParts = serverStatus
+        ? serverStatus.uploadedParts
+        : localState.completedParts.filter(pn => pn <= localState.totalParts);
+
+      const totalParts = serverStatus ? serverStatus.totalParts : localState.totalParts;
+      const partSize = serverStatus ? serverStatus.partSize : localState.partSize;
+      const missingParts = [];
+      for (let pn = 1; pn <= totalParts; pn++) {
+        if (!uploadedParts.includes(pn)) missingParts.push(pn);
+      }
+
+      if (!missingParts.length) {
+        // All parts uploaded — just complete
+        log('所有分片已上传，正在完成...');
+        try {
+          const complete = await completeUpload(token, []);
+          log('上传完成！');
+          removeUploadState(token);
+          hideToken();
+          renderResumeList();
+          await refreshStatus();
+          await loadFiles(true);
+        } catch (e) { log('完成失败: ' + e.message); }
+        return;
+      }
+
+      log('续传: ' + localState.filename + ' (' + uploadedParts.length + '/' + totalParts + ' 已传, 需补 ' + missingParts.length + ' 个分片)');
+
+      // We need the original file to re-upload missing chunks
+      // Ask user to re-select the file
+      log('⚠️ 需要重新选择相同的文件来续传');
+      showToast('请重新选择相同的文件');
+
+      // Trigger file input — we'll need the file object
+      // Store the resume context
+      window._resumeCtx = {
+        token, key: localState.key, groupId: localState.groupId,
+        filename: localState.filename, size: localState.size,
+        totalParts, partSize, uploadedParts, missingParts
+      };
+
+      // Create a one-time handler for file selection
+      const resumeHandler = function(e) {
+        const files = Array.from(fileInput.files);
+        const file = files.find(f => f.name === window._resumeCtx.filename && f.size === window._resumeCtx.size);
+        if (!file) {
+          showToast('未找到匹配文件: ' + window._resumeCtx.filename + ' (' + formatBytes(window._resumeCtx.size) + ')');
+          fileInput.removeEventListener('change', resumeHandler);
+          return;
+        }
+        fileInput.removeEventListener('change', resumeHandler);
+        doResumeUpload(file);
+      };
+      fileInput.addEventListener('change', resumeHandler);
+      fileInput.click();
+    }
+
+    async function doResumeUpload(file) {
+      const ctx = window._resumeCtx;
+      if (!ctx) return;
+      window._resumeCtx = null;
+
+      if (uploading) return;
+      uploading = true; uploadBtn.disabled = true; uploadBtn.textContent = '续传中...';
+      progressWrap.classList.add('active');
+      uploadProgressBar.style.width = '0%';
+      uploadProgressText.textContent = '续传: ' + file.name;
+
+      let wakeLock = null;
+      try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+
+      try {
+        const { token, key, groupId, totalParts, partSize, uploadedParts, missingParts } = ctx;
+
+        showToken(token);
+        const uploadedBytes = uploadedParts.length * partSize;
+
+        // Upload only missing parts, one batch at a time
+        const CONCURRENT = 3;
+        const results = [];
+        for (let i = 0; i < missingParts.length; i += CONCURRENT) {
+          const batch = missingParts.slice(i, i + CONCURRENT);
+          const batchResults = await Promise.all(batch.map(pn => {
+            const start = (pn - 1) * partSize;
+            const end = Math.min(pn * partSize, file.size);
+            const chunk = file.slice(start, end);
+            return uploadPart(token, key, token, pn, chunk).then(r => {
+              uploadedBytes += chunk.size;
+              const pct = maxTotal > 0 ? Math.round((uploadedBytes + (uploadedParts.length * partSize)) / maxTotal * 100) : 0;
+              uploadProgressBar.style.width = pct + '%';
+              uploadProgressText.textContent = '续传 ' + file.name + ' : ' + formatBytes(uploadedBytes) + ' / ' + formatBytes(file.size);
+              return r;
+            });
+          }));
+          results.push(...batchResults);
+
+          // Update saved state
+          const doneParts = [...uploadedParts, ...missingParts.slice(0, i + CONCURRENT)];
+          saveUploadState(token, {
+            key, groupId, filename: file.name, size: file.size,
+            totalParts, partSize, completedParts: doneParts, bytesOffset: 0
+          });
+
+          log('续传分片 ' + (uploadedParts.length + i + 1) + '-' + (uploadedParts.length + Math.min(i + CONCURRENT, missingParts.length)) + '/' + totalParts);
+        }
+
+        // Complete upload — send all part numbers
+        const allParts = [];
+        for (let pn = 1; pn <= totalParts; pn++) {
+          allParts.push({ partNumber: pn, etag: 'resume' });
+        }
+        const complete = await completeUpload(token, allParts);
+        removeUploadState(token);
+        hideToken();
+        log('续传完成: ' + file.name);
+        showToast('续传完成！');
+
+        addLinkItem('预览: ' + file.name, complete.viewUrl);
+        addLinkItem('下载: ' + file.name, complete.downloadUrl || complete.mediaUrl);
+        if (complete.shortUrl) addLinkItem('短链: ' + file.name, complete.shortUrl);
+
+        await refreshStatus();
+        await loadFiles(true);
+        renderResumeList();
+      } catch (err) {
+        log('续传失败: ' + (err.message || '未知错误，可刷新页面重试'));
+        // Keep saved state for retry
+      } finally {
+        if (wakeLock) { try { await wakeLock.release(); } catch (_) {} }
+        uploading = false; uploadBtn.disabled = false; uploadBtn.textContent = '开始上传';
+        setTimeout(function () { progressWrap.classList.remove('active'); }, 1500);
+      }
+    }
+
+    // Manual token resume
+    resumeManualBtn.addEventListener('click', async () => {
+      const token = resumeTokenInput.value.trim();
+      if (!token) { showToast('请输入上传令牌'); return; }
+      try {
+        const status = await fetchUploadStatus(token);
+        // Save to localStorage so it shows in the list
+        saveUploadState(token, {
+          key: status.key, groupId: status.groupId,
+          filename: status.originalName, size: status.size,
+          totalParts: status.totalParts, partSize: status.partSize,
+          completedParts: status.uploadedParts, bytesOffset: 0
+        });
+        resumeTokenInput.value = '';
+        renderResumeList();
+        showToast('已添加: ' + status.originalName);
+
+        // Auto-trigger resume
+        resumeUpload(token);
+      } catch (e) {
+        showToast('查询失败: ' + e.message + '（令牌可能已过期）');
+      }
+    });
+
+    resumeRefreshBtn.addEventListener('click', renderResumeList);
+    resumeDismissBtn.addEventListener('click', () => {
+      resumeSection.style.display = 'none';
+    });
+
+    // ── Page init ───────────────────────────────────────────────────────
+
+    // Category filter tabs
+    categoryTabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('.cat-tab');
+      if (!btn) return;
+      currentCategory = btn.dataset.cat || '';
+      categoryTabs.querySelectorAll('.cat-tab').forEach(b => b.classList.toggle('active', b === btn));
+      loadFiles(true);
+    });
+
     refreshStatus();
     loadFiles(true);
+    renderResumeList();
     refreshFilesBtn.addEventListener('click', () => loadFiles(true));
     loadMoreFilesBtn.addEventListener('click', () => loadFiles(false));
     refreshStatusBtn.addEventListener('click', refreshStatus);
@@ -1405,7 +1985,7 @@ function statsPage() {
     function formatBytes(bytes) {
       if (!Number.isFinite(bytes)) return '-';
       if (bytes === 0) return '0 B';
-      const k = 1024; const sizes = ['B','KB','MB','GB','TB'];
+      const k = 1000; const sizes = ['B','KB','MB','GB','TB'];
       const i = Math.floor(Math.log(bytes)/Math.log(k));
       return Math.round(bytes/Math.pow(k,i)*100)/100 + ' ' + sizes[i];
     }

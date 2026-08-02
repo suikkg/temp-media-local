@@ -233,7 +233,7 @@ async function handleReady(req, res, id) {
 
   const col = await getCollection(id);
   if (!col) return res.status(404).json({ error: "Collection not found" });
-  if (!checkOwnership(req, col)) return res.status(403).json({ error: "Not authorized" });
+  if (!(await checkOwnership(req, col))) return res.status(403).json({ error: "Not authorized" });
 
   col.isReady = true;
   await saveCollection(col);
@@ -243,7 +243,7 @@ async function handleReady(req, res, id) {
 async function handleDelete(req, res, id) {
   const col = await getCollection(id);
   if (!col) return res.status(404).json({ error: "Collection not found" });
-  if (!checkOwnership(req, col)) return res.status(403).json({ error: "Not authorized" });
+  if (!(await checkOwnership(req, col))) return res.status(403).json({ error: "Not authorized" });
 
   for (const f of (col.files || [])) {
     try { await require("../lib/meta").deleteObjectAndMeta(f.key); } catch (_) {}
@@ -258,7 +258,7 @@ async function handleSetPassword(req, res, id) {
 
   const col = await getCollection(id);
   if (!col) return res.status(404).json({ error: "Collection not found" });
-  if (!checkOwnership(req, col)) return res.status(403).json({ error: "Not authorized" });
+  if (!(await checkOwnership(req, col))) return res.status(403).json({ error: "Not authorized" });
 
   const pw = String(req.body?.password || "");
   if (pw.length < 4 || pw.length > 100) return res.status(422).json({ error: "Password must be 4-100 characters" });
@@ -274,7 +274,7 @@ async function handleRemovePassword(req, res, id) {
 
   const col = await getCollection(id);
   if (!col) return res.status(404).json({ error: "Collection not found" });
-  if (!checkOwnership(req, col)) return res.status(403).json({ error: "Not authorized" });
+  if (!(await checkOwnership(req, col))) return res.status(403).json({ error: "Not authorized" });
 
   col.password = null;
   await saveCollection(col);
@@ -302,7 +302,7 @@ async function handleSetExpiry(req, res, id) {
 
   const col = await getCollection(id);
   if (!col) return res.status(404).json({ error: "Collection not found" });
-  if (!checkOwnership(req, col)) return res.status(403).json({ error: "Not authorized" });
+  if (!(await checkOwnership(req, col))) return res.status(403).json({ error: "Not authorized" });
 
   const days = parseInt(req.body?.days);
   if (isNaN(days) || days < 1 || days > 7) return res.status(422).json({ error: "days must be 1-7" });
@@ -318,7 +318,7 @@ async function handleSetMaxDownloads(req, res, id) {
 
   const col = await getCollection(id);
   if (!col) return res.status(404).json({ error: "Collection not found" });
-  if (!checkOwnership(req, col)) return res.status(403).json({ error: "Not authorized" });
+  if (!(await checkOwnership(req, col))) return res.status(403).json({ error: "Not authorized" });
 
   const max = req.body?.max_downloads === null || req.body?.max_downloads === undefined ? null : parseInt(req.body.max_downloads);
   if (max !== null && (isNaN(max) || max < 1 || max > 1000)) {

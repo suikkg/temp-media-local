@@ -6,7 +6,12 @@
   "scripts": {
     "start": "node server.js",
     "cleanup": "node -e \"require('./lib/db').cleanupExpired()\"",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "jest --config jest.config.js",
+    "test:unit": "jest --config jest.config.js tests/unit",
+    "test:api": "jest --config jest.config.js tests/api",
+    "test:system": "jest --config jest.config.js tests/system",
+    "test:webui": "jest --config jest.config.js tests/webui"
   },
   "dependencies": {
     "better-sqlite3": "^11.0.0",
@@ -16,5 +21,9 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "jest": "^30.4.2",
+    "supertest": "^7.2.2"
   }
 }

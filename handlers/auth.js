@@ -7,11 +7,13 @@ const { getCookie, setCookie } = require("../lib/auth");
 const { checkLoginRateLimit } = require("../lib/middleware");
 const { loginPage } = require("../templates/pages");
 const db = require("../lib/db");
+const { getTrustedIp } = require("../lib/ip");
 
 async function handleLogin(req, res) {
   const { username, password } = req.body || {};
 
-  const ip = req.ip || "unknown";
+  // 使用可信 IP, 防止伪造 X-Forwarded-For 绕过登录限速
+  const ip = getTrustedIp(req);
   const allowed = await checkLoginRateLimit(ip);
   if (!allowed) {
     return res.status(429).json({ error: "Too many login attempts, try again later" });
@@ -27,8 +29,8 @@ async function handleLogin(req, res) {
 
   setCookie(res, COOKIE_NAME, token, {
     httpOnly: true,
-    secure: true,
-    sameSite: "Strict",
+    secure: process.env.NODE_ENV !== 'test',
+    sameSite: process.env.NODE_ENV === 'test' ? 'Lax' : 'Strict',
     path: "/",
     maxAge: sessionTtl,
   });

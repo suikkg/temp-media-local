@@ -11,8 +11,12 @@ const {
   extractExpiresAt, ensureShortCode, deleteObjectAndMeta, deleteMeta,
   batchGetMetadata,
 } = require("../lib/meta");
-const { getVisitorToken, getClientIp, checkOwnership } = require("../lib/visitor");
+const { getVisitorToken, checkOwnership } = require("../lib/visitor");
 const { rateLimit } = require("../lib/ratelimit");
+const {
+  getFileExtra, saveFileExtra, hashPassword, verifyPasswordHash,
+  createGrant, grantCookieHeader,
+} = require("../lib/filepass");
 const store = require("../lib/store");
 const db = require("../lib/db");
 
@@ -21,6 +25,7 @@ const db = require("../lib/db");
 async function handleFilesList(req, res) {
   const limit = Math.min(Number(req.query.limit || 50), 200);
   const cursor = req.query.cursor || undefined;
+  const categoryFilter = req.query.category || null;
   const listing = store.list({ cursor, limit });
   const baseUrl = buildBaseUrl(req);
   const now = Date.now();
@@ -36,7 +41,12 @@ async function handleFilesList(req, res) {
     const combined = meta || buildMetaFromHead(obj.key, head);
     const expiresAt = extractExpiresAt(combined, head);
     const expiresAtMs = expiresAt ? Date.parse(expiresAt) : null;
-    const expired = Number.isFinite(expiresAtMs) && expiresAtMs <= now;
+    const expired = expiresAtMs && Number.isFinite(expiresAtMs) && expiresAtMs <= now;
+    const category = combined?.category || combined?.extra?.category || "other";
+    const permanent = combined?.permanent || combined?.extra?.permanent || false;
+
+    // Category filter
+    if (categoryFilter && category !== categoryFilter) continue;
 
     let viewUrl = null, directUrl = null, downloadUrl = null;
     if (!expired) {
@@ -62,8 +72,19 @@ async function handleFilesList(req, res) {
       sharePageUrl: shortCode ? `${baseUrl}/share/${shortCode}` : null,
       directDlUrl: shortCode ? `${baseUrl}/d/${shortCode}` : null,
       expired,
+      category,
+      permanent,
     });
   }
+
+  // Sort by uploadedAt descending (newest first) — store.list() returns
+  // filesystem order which is unpredictable. Without sorting, newer uploads
+  // with the same filename get buried in the list.
+  items.sort((a, b) => {
+    const aT = a.uploadedAt ? new Date(a.uploadedAt).getTime() : 0;
+    const bT = b.uploadedAt ? new Date(b.uploadedAt).getTime() : 0;
+    return bT - aT;
+  });
 
   res.json({
     items,
@@ -89,6 +110,11 @@ async function handleFilesDelete(req, res) {
 
   await deleteObjectAndMeta(key, head, meta);
   db.kvDelete("public:files");
+  // Also clear category-specific caches
+  const kvList = db.kvList({ prefix: "public:files:" });
+  for (const item of kvList) {
+    db.kvDelete(item.name);
+  }
   db.kvDelete("stats:cache");
   res.json({ ok: true });
 }
@@ -119,6 +145,38 @@ async function handleFilesExtend(req, res) {
   res.json({ expiresAt: newExpiresAt });
 }
 
+// ── 永久保留 ──────────────────────────────────────────────────────────────
+
+async function handleFilesPermanent(req, res) {
+  const { key } = req.body || {};
+  if (!key) return res.status(400).json({ error: "Missing key" });
+
+  const head = store.head(key);
+  if (!head) return res.status(404).json({ error: "Not found" });
+
+  const meta = (await getMetaForKey(key, head)) || buildMetaFromHead(key, head);
+
+  const nextMeta = {
+    ...meta, key,
+    originalName: meta.originalName || key.split("/").pop(),
+    size: meta.size || head.size,
+    uploadedAt: meta.uploadedAt || head.customMetadata?.uploadedAt,
+    expiresAt: null,
+    permanent: true,
+  };
+  await require("../lib/meta").saveMeta(key, nextMeta);
+
+  // Clear caches
+  db.kvDelete("public:files");
+  const kvList2 = db.kvList({ prefix: "public:files:" });
+  for (const item of kvList2) {
+    db.kvDelete(item.name);
+  }
+  db.kvDelete("stats:cache");
+
+  res.json({ ok: true, permanent: true, expiresAt: null });
+}
+
 // ── 缩短 ──────────────────────────────────────────────────────────────────
 
 async function handleFilesShorten(req, res) {
@@ -138,11 +196,9 @@ async function handleFilesShorten(req, res) {
 
 // ── 公开文件列表 ──────────────────────────────────────────────────────────
 
-async function handlePublicFiles(req, res) {
-  const cached = db.kvGet("public:files");
-  if (cached) {
-    return res.json(JSON.parse(cached));
-  }
+async function listPublicFiles(req) {
+  const categoryFilter = req.query?.category || null;
+  const sortBy = req.query?.sort || "newest"; // newest | oldest | largest | smallest
 
   const baseUrl = buildBaseUrl(req);
   const now = Date.now();
@@ -159,68 +215,72 @@ async function handlePublicFiles(req, res) {
     if (!shortCode) continue;
     const expiresAt = meta.expiresAt || null;
     const expiresAtMs = expiresAt ? Date.parse(expiresAt) : null;
-    if (Number.isFinite(expiresAtMs) && expiresAtMs <= now) continue;
+    // Only skip truly expired files; permanent files (no expiresAt) pass through
+    if (expiresAtMs && Number.isFinite(expiresAtMs) && expiresAtMs <= now) continue;
+
+    const category = meta.category || meta.extra?.category || ((require("../lib/utils").detectCategory)(meta.originalName || obj.key));
+    if (categoryFilter && category !== categoryFilter) continue;
 
     items.push({
       key: obj.key,
       filename: meta.originalName || obj.key.split("/").pop(),
       size: meta.size || obj.size || 0,
       uploadedAt: meta.uploadedAt || null,
+      expiresAt,
+      permanent: meta.permanent || meta.extra?.permanent || false,
+      category,
       shortUrl: `${baseUrl}/s/${shortCode}`,
       directDlUrl: `${baseUrl}/d/${shortCode}`,
     });
   }
 
+  // Sort
   items.sort((a, b) => {
-    const aTime = a.uploadedAt ? Date.parse(a.uploadedAt) : 0;
-    const bTime = b.uploadedAt ? Date.parse(b.uploadedAt) : 0;
-    return bTime - aTime;
+    switch (sortBy) {
+      case "oldest": {
+        const aT = a.uploadedAt ? Date.parse(a.uploadedAt) : 0;
+        const bT = b.uploadedAt ? Date.parse(b.uploadedAt) : 0;
+        return aT - bT;
+      }
+      case "largest": return b.size - a.size;
+      case "smallest": return a.size - b.size;
+      default: { // newest
+        const aT = a.uploadedAt ? Date.parse(a.uploadedAt) : 0;
+        const bT = b.uploadedAt ? Date.parse(b.uploadedAt) : 0;
+        return bT - aT;
+      }
+    }
   });
 
+  return items;
+}
+
+async function handlePublicFiles(req, res) {
+  const cacheKey = "public:files:" + (req.query.category || "all") + ":" + (req.query.sort || "newest");
+  const cached = db.kvGet(cacheKey);
+  if (cached) {
+    return res.json(JSON.parse(cached));
+  }
+
+  const items = await listPublicFiles(req);
   const result = { items };
-  db.kvPut("public:files", JSON.stringify(result), { expirationTtl: 900 });
-  res.json(result);
+  db.kvPut(cacheKey, JSON.stringify(result), { expirationTtl: 60 });
+  res.json({ items });
 }
 
 // ── 文件级密码 & max-downloads ──────────────────────────────────────────
 
-const crypto = require("crypto");
-
-function fileExtraKey(key) { return `file:extra:${key}`; }
-
-async function getFileExtra(key) {
-  const raw = db.kvGet(fileExtraKey(key));
-  if (!raw) return {};
-  try { return JSON.parse(raw); } catch (_) { return {}; }
+/**
+ * 提取目标 key: 优先 body.key(新路由), 兼容旧 :key 路径形式
+ */
+function extractKey(req) {
+  if (req.body && typeof req.body.key === "string" && req.body.key) return req.body.key;
+  const p = req.path.replace("/api/files/", "");
+  return decodeURIComponent(p.replace("/password", "").replace("/verify-password", "").replace("/max-downloads", ""));
 }
 
-async function saveFileExtra(key, extra) {
-  db.kvPut(fileExtraKey(key), JSON.stringify(extra), { expirationTtl: 90 * 86400 });
-}
-
-async function hashPassword(password) {
-  const salt = crypto.randomBytes(16);
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
-  const hashBytes = new Uint8Array(bits);
-  const saltHex = Buffer.from(salt).toString("hex");
-  const hashHex = Buffer.from(hashBytes).toString("hex");
-  return `pbkdf2:${saltHex}:${hashHex}`;
-}
-
-async function verifyPasswordHash(password, stored) {
-  if (!stored || !stored.startsWith("pbkdf2:")) return false;
-  const parts = stored.split(":");
-  if (parts.length !== 3) return false;
-  const salt = Buffer.from(parts[1], "hex");
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
-  const hashHex = Buffer.from(new Uint8Array(bits)).toString("hex");
-  return hashHex === parts[2];
-}
-
-function requireOwnership(req, extra) {
-  if (!checkOwnership(req, extra)) {
+async function requireOwnership(req, extra) {
+  if (!(await checkOwnership(req, extra))) {
     return { status: 403, body: { error: "Not authorized — ownership check failed" } };
   }
   return null;
@@ -230,10 +290,13 @@ async function handleFilePassword(req, res) {
   const rl = await rateLimit(req, "file:password", 5);
   if (rl) return res.status(rl.status).set(rl.headers).send(rl.body);
 
-  const key = decodeURIComponent(req.path.replace("/api/files/", "").replace("/password", ""));
+  const key = extractKey(req);
   const extra = await getFileExtra(key);
-  const err = requireOwnership(req, extra);
+  const err = await requireOwnership(req, extra);
   if (err) return res.status(err.status).json(err.body);
+
+  // 文件必须存在(防止创建孤儿 extra 记录)
+  if (!store.head(key)) return res.status(404).json({ error: "Not found" });
 
   const pw = String(req.body?.password || "");
   if (pw.length < 4 || pw.length > 100) return res.status(422).json({ error: "Password must be 4-100 characters" });
@@ -247,10 +310,13 @@ async function handleFileRemovePassword(req, res) {
   const rl = await rateLimit(req, "file:password", 5);
   if (rl) return res.status(rl.status).set(rl.headers).send(rl.body);
 
-  const key = decodeURIComponent(req.path.replace("/api/files/", "").replace("/password", ""));
+  const key = extractKey(req);
   const extra = await getFileExtra(key);
-  const err = requireOwnership(req, extra);
+  const err = await requireOwnership(req, extra);
   if (err) return res.status(err.status).json(err.body);
+
+  // 文件必须存在
+  if (!store.head(key)) return res.status(404).json({ error: "Not found" });
 
   delete extra.password;
   await saveFileExtra(key, extra);
@@ -261,13 +327,16 @@ async function handleFileVerifyPassword(req, res) {
   const rl = await rateLimit(req, "file:verify-pw", 5);
   if (rl) return res.status(rl.status).set(rl.headers).send(rl.body);
 
-  const key = decodeURIComponent(req.path.replace("/api/files/", "").replace("/verify-password", ""));
+  const key = extractKey(req);
   const extra = await getFileExtra(key);
   if (!extra.password) return res.json({ success: true, has_password: false });
 
   const pw = String(req.body?.password || "");
   if (await verifyPasswordHash(pw, extra.password)) {
-    return res.json({ success: true });
+    // 签发访问授权, 下载/分享路径凭此放行
+    const grant = createGrant(key);
+    res.setHeader("Set-Cookie", grantCookieHeader(grant));
+    return res.json({ success: true, has_password: true });
   }
   res.status(401).json({ error: "Incorrect password" });
 }
@@ -276,10 +345,13 @@ async function handleFileMaxDownloads(req, res) {
   const rl = await rateLimit(req, "file:max-dl", 5);
   if (rl) return res.status(rl.status).set(rl.headers).send(rl.body);
 
-  const key = decodeURIComponent(req.path.replace("/api/files/", "").replace("/max-downloads", ""));
+  const key = extractKey(req);
   const extra = await getFileExtra(key);
-  const err = requireOwnership(req, extra);
+  const err = await requireOwnership(req, extra);
   if (err) return res.status(err.status).json(err.body);
+
+  // 文件必须存在
+  if (!store.head(key)) return res.status(404).json({ error: "Not found" });
 
   const max = req.body?.max_downloads === null || req.body?.max_downloads === undefined
     ? null : parseInt(req.body.max_downloads);
@@ -296,7 +368,8 @@ async function handleFileMaxDownloads(req, res) {
 }
 
 module.exports = {
-  handleFilesList, handleFilesDelete, handleFilesExtend, handleFilesShorten,
-  handlePublicFiles, handleFilePassword, handleFileRemovePassword,
+  handleFilesList, handleFilesDelete, handleFilesExtend, handleFilesPermanent, handleFilesShorten,
+  handlePublicFiles, listPublicFiles,
+  handleFilePassword, handleFileRemovePassword,
   handleFileVerifyPassword, handleFileMaxDownloads,
 };

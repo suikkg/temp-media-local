@@ -11,6 +11,23 @@ const { getMetaForKey, extractExpiresAt, deleteObjectAndMeta, resolveShortCode }
 const { viewPage, sharePage } = require("../templates/pages");
 const store = require("../lib/store");
 const db = require("../lib/db");
+const { getFileExtra, checkGrant } = require("../lib/filepass");
+const { getTrustedIp } = require("../lib/ip");
+
+/**
+ * 密码保护检查: 文件设了密码且请求未持有有效授权 → 401
+ */
+async function requireFileAccess(req, res, key) {
+  const extra = await getFileExtra(key);
+  if (extra.password && !checkGrant(req, key)) {
+    res.status(401).json({
+      error: "Password required",
+      hint: "Call POST /api/files/verify-password with {key, password} to obtain access",
+    });
+    return false;
+  }
+  return true;
+}
 
 // ── Media (流式访问) ─────────────────────────────────────────────────────
 
@@ -24,6 +41,9 @@ async function handleMedia(req, res) {
 
   const head = store.head(key);
   if (!head) return res.status(404).json({ error: "Not found" });
+
+  // 密码保护: 有密码且未授权则拒绝
+  if (!(await requireFileAccess(req, res, key))) return;
 
   const meta = await getMetaForKey(key, head);
   const expiresAt = extractExpiresAt(meta, head);
@@ -110,6 +130,9 @@ async function handleView(req, res) {
   const head = store.head(key);
   if (!head) return res.status(404).json({ error: "Not found" });
 
+  // 密码保护
+  if (!(await requireFileAccess(req, res, key))) return;
+
   const meta = await getMetaForKey(key, head);
   const expiresAt = extractExpiresAt(meta, head);
   if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
@@ -144,7 +167,31 @@ async function handleDirectDownload(req, res) {
   const key = await resolveShortCode(code);
   if (!key) return res.status(404).json({ error: "Not found" });
 
-  const ip = req.ip || "unknown";
+  const head = store.head(key);
+  if (!head) return res.status(404).json({ error: "Not found" });
+
+  const meta = await getMetaForKey(key, head);
+  const expiresAt = extractExpiresAt(meta, head);
+  if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
+    await deleteObjectAndMeta(key, head, meta);
+    return res.status(410).json({ error: "Expired" });
+  }
+
+  // 密码保护: 有密码且未授权则拒绝
+  if (!(await requireFileAccess(req, res, key))) return;
+
+  // 自定义最大下载次数限制
+  const extra = await getFileExtra(key);
+  if (extra.maxDownloads) {
+    const dlmKey = `dlm:${code}`;
+    const dlmCount = Number(db.kvGet(dlmKey)) || 0;
+    if (dlmCount >= extra.maxDownloads) {
+      return res.status(429).json({ error: "Download limit reached for this file" });
+    }
+  }
+
+  // 可信 IP 限速(防伪造 XFF 绕过)
+  const ip = getTrustedIp(req);
   const rateKey = `dl:${ip}`;
   const count = Number(db.kvGet(rateKey)) || 0;
   if (count >= 100) return res.status(429).json({ error: "Rate limit exceeded" });
@@ -155,15 +202,9 @@ async function handleDirectDownload(req, res) {
 
   db.kvPut(rateKey, String(count + 1), { expirationTtl: 3600 });
   db.kvPut(fileKey, String(fileCount + 1), { expirationTtl: 604800 });
-
-  const head = store.head(key);
-  if (!head) return res.status(404).json({ error: "Not found" });
-
-  const meta = await getMetaForKey(key, head);
-  const expiresAt = extractExpiresAt(meta, head);
-  if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
-    await deleteObjectAndMeta(key, head, meta);
-    return res.status(410).json({ error: "Expired" });
+  if (extra.maxDownloads) {
+    const dlmKey = `dlm:${code}`;
+    db.kvPut(dlmKey, String((Number(db.kvGet(dlmKey)) || 0) + 1), { expirationTtl: 604800 });
   }
 
   const filePath = require("path").join(
@@ -213,6 +254,9 @@ async function handleSharePage(req, res) {
   const urls = buildTokenUrls(req, key, token);
   const baseUrl = buildBaseUrl(req);
 
+  // 密码保护
+  if (!(await requireFileAccess(req, res, key))) return;
+
   res.send(sharePage({
     name: meta?.originalName || key.split("/").pop(),
     size: meta?.size || head.size,
@@ -251,6 +295,9 @@ async function handleShortPreview(req, res) {
     : Math.floor(Date.now() / 1000) + getEnv("MEDIA_TTL_SECONDS", 86400);
   const token = await createToken(process.env.TOKEN_SIGNING_SECRET, key, expiresAtSeconds);
   const urls = buildTokenUrls(req, key, token);
+
+  // 密码保护: 有密码且未授权则拒绝, 不跳转
+  if (!(await requireFileAccess(req, res, key))) return;
 
   res.setHeader("Cache-Control", "no-store, must-revalidate");
   res.redirect(302, urls.viewUrl);
