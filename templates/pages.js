@@ -1488,7 +1488,7 @@ function adminPage() {
       const totalParts = Math.ceil(file.size / partSize);
       const parts = [];
       let uploadedBytes = 0;
-      const CONCURRENT = 3;
+      const CONCURRENT = 5;
       const tasks = [];
 
       // Show token for possible resume

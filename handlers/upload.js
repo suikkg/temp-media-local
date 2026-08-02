@@ -18,7 +18,7 @@ const store = require("../lib/store");
 const db = require("../lib/db");
 const { getTrustedIp } = require("../lib/ip");
 const { generateVisitorToken } = require("../lib/visitor");
-const { r2Enabled, makeR2Key, uploadObject, publicUrl } = require("../lib/r2");
+const { r2Enabled, makeR2Key, uploadObject, publicUrl, invalidateListCache } = require("../lib/r2");
 
 // ── TTL 解析 ─────────────────────────────────────────────────────────────
 
@@ -318,18 +318,19 @@ async function handleUploadComplete(req, res) {
   const baseUrl = buildBaseUrl(req);
   const urls = buildTokenUrls(req, record.key, token);
 
-  // ── R2 图床同步：勾选了 toR2 且配置了 R2 时，上传完成后直传 R2 ──
+  // ── R2 图床同步：勾选了 toR2 且配置了 R2 时，上传完成后直传 R2（流式，低内存） ──
   let r2Url = null;
   if (record.toR2 && r2Enabled()) {
     try {
-      const buf = fs.readFileSync(filePath);
-      const r2Key = makeR2Key(record.originalName);
       const ct = guessContentType(record.originalName) || "application/octet-stream";
-      await uploadObject(r2Key, buf, ct);
+      const size = fs.statSync(filePath).size;
+      const r2Key = makeR2Key(record.originalName);
+      await uploadObject(r2Key, createReadStream(filePath), ct, size);
       r2Url = publicUrl(r2Key);
       meta.r2Url = r2Url;
       meta.r2Key = r2Key;
       await saveMeta(record.key, meta);
+      invalidateListCache(); // 图床列表缓存失效
     } catch (e) {
       logError("R2 upload failed", e);
     }
