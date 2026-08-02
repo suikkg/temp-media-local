@@ -307,8 +307,8 @@ async function handleUploadComplete(req, res) {
   }
   db.kvDelete("stats:cache");
 
-  // 生成短链接
-  const shortCode = await ensureShortCode(record.key, meta);
+  // 生成短链接（图床同步文件不生成短码，避免出现在公共列表/主页）
+  const shortCode = record.toR2 ? null : await ensureShortCode(record.key, meta);
   if (shortCode) meta.shortCode = shortCode;
   else await saveMeta(record.key, meta);
 

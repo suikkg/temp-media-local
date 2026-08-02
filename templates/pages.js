@@ -1838,7 +1838,7 @@ function adminPage() {
 function r2Page() {
   const body = `
   <h1>🖼 图床文件 (R2)</h1>
-  <p style="color:var(--muted);font-size:13px;margin:-4px 0 14px;">点击缩略图或"复制URL"即可复制 img.kkinto.com 地址</p>
+  <p style="color:var(--muted);font-size:13px;margin:-4px 0 14px;">已同步到 R2 图床的文件，点"复制URL"复制 img.kkinto.com 地址</p>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
     <input id="r2Search" placeholder="搜索文件名(支持正则)" style="padding:6px 10px;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;width:190px;" />
     <select id="r2Sort" style="padding:6px 8px;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;">
@@ -1847,33 +1847,24 @@ function r2Page() {
       <option value="name-asc">名称 A→Z</option>
       <option value="name-desc">名称 Z→A</option>
     </select>
-    <button class="btn btn-ghost btn-xs" id="r2ViewGrid">&#128444; 网格</button>
-    <button class="btn btn-ghost btn-xs" id="r2ViewList">&#128220; 列表</button>
     <button class="btn btn-ghost btn-xs" id="r2Refresh">刷新</button>
     <span id="r2Count" style="font-size:12px;color:var(--muted);"></span>
   </div>
-  <div class="card" style="padding:0;overflow:hidden;">
+  <div class="card" style="padding:0;">
     <div id="r2FileList" style="font-size:13px;">加载中...</div>
   </div>
   <div id="r2MoreWrap" style="margin-top:12px;text-align:center;display:none;">
     <button class="btn btn-ghost btn-xs" id="r2LoadMore">显示更多</button>
   </div>
-  <style>
-    .r2-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;padding:12px;}
-    .r2-item{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;cursor:pointer;transition:border-color .15s;}
-    .r2-item:hover{border-color:var(--accent);}
-    .r2-item img{width:100%;height:104px;object-fit:cover;display:block;background:#222;}
-    .r2-item .r2-name{font-size:11px;padding:5px 7px;word-break:break-all;color:var(--muted);line-height:1.35;max-height:30px;overflow:hidden;}
-    .r2-item .r2-actions{display:flex;}
-    .r2-item .r2-actions button{flex:1;border:none;background:rgba(255,255,255,0.05);color:var(--text);font-size:11px;padding:5px 0;cursor:pointer;}
-    .r2-item .r2-actions button:hover{background:rgba(255,255,255,0.12);}
-  </style>
   <script>
+    function formatBytes(n){if(!n&&n!==0)return'-';if(n<1024)return n+' B';if(n<1048576)return(n/1024).toFixed(1)+' KB';if(n<1073741824)return(n/1048576).toFixed(1)+' MB';return(n/1073741824).toFixed(2)+' GB';}
+    function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+    function copyText(t){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).catch(function(){});}else{var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);}}
+
     let r2AllFiles = [];
     let r2Filtered = [];
     let r2Shown = 0;
-    let r2View = 'grid';
-    const R2_PAGE_SIZE = 24;
+    const R2_PAGE_SIZE = 30;
 
     function r2SortFiles(files) {
       const mode = document.getElementById('r2Sort').value;
@@ -1912,34 +1903,17 @@ function r2Page() {
       const el = document.getElementById('r2FileList');
       const next = Math.min(r2Shown + R2_PAGE_SIZE, r2Filtered.length);
       let html = '';
-      if (r2View === 'grid') {
-        html += '<div class="r2-grid">';
-        for (let i = r2Shown; i < next; i++) {
-          const f = r2Filtered[i];
-          const name = f.key.split('/').pop();
-          const isImg = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i.test(name);
-          html += '<div class="r2-item" data-url="' + f.url + '">' +
-            (isImg
-              ? '<img src="' + f.url + '" loading="lazy" alt="" onerror="this.style.display=\'none\'" />'
-              : '<div style="height:104px;display:flex;align-items:center;justify-content:center;font-size:28px;background:#222;">&#128196;</div>') +
-            '<div class="r2-name">' + escapeHtml(name) + '</div>' +
-            '<div class="r2-actions"><button class="r2-copy">复制URL</button><button class="r2-preview">预览</button></div>' +
-            '</div>';
-        }
-        html += '</div>';
-      } else {
-        for (let i = r2Shown; i < next; i++) {
-          const f = r2Filtered[i];
-          const name = f.key.split('/').pop();
-          const size = formatBytes(f.size);
-          const time = f.modified ? f.modified.replace('T', ' ').slice(0, 16) : '';
-          html += '<div class="r2-file" data-url="' + f.url + '" style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
-            '<span style="flex:1;min-width:180px;word-break:break-all;">' + escapeHtml(name) +
-            ' <span style="color:var(--muted);font-size:11px;">' + size + ' · ' + time + '</span></span>' +
-            '<button class="btn btn-outline btn-xs r2-copy">复制URL</button>' +
-            '<a class="btn btn-outline btn-xs" href="' + f.url + '" target="_blank">预览</a>' +
-            '</div>';
-        }
+      for (let i = r2Shown; i < next; i++) {
+        const f = r2Filtered[i];
+        const name = f.key.split('/').pop();
+        const size = formatBytes(f.size);
+        const time = f.modified ? f.modified.replace('T', ' ').slice(0, 16) : '';
+        html += '<div class="r2-file" data-url="' + f.url + '" style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
+          '<span style="flex:1;min-width:160px;word-break:break-all;">' + escapeHtml(name) +
+          ' <span style="color:var(--muted);font-size:11px;">' + size + ' · ' + time + '</span></span>' +
+          '<button class="btn btn-outline btn-xs r2-copy">复制URL</button>' +
+          '<a class="btn btn-outline btn-xs" href="' + f.url + '" target="_blank">预览</a>' +
+          '</div>';
       }
       el.innerHTML += html;
       r2Shown = next;
@@ -1947,11 +1921,9 @@ function r2Page() {
       document.getElementById('r2MoreWrap').style.display = r2Shown < total ? 'block' : 'none';
       document.getElementById('r2Count').textContent = '显示 ' + r2Shown + ' / ' + total;
       el.querySelectorAll('.r2-copy').forEach(function (btn) {
-        btn.addEventListener('click', function (e) { e.stopPropagation(); r2CopyUrl(btn.closest('.r2-item,.r2-file').getAttribute('data-url'), btn); });
-      });
-      el.querySelectorAll('.r2-item').forEach(function (item) {
-        item.addEventListener('click', function () { r2CopyUrl(item.getAttribute('data-url')); });
-        item.querySelector('.r2-preview').addEventListener('click', function (e) { e.stopPropagation(); window.open(item.getAttribute('data-url'), '_blank'); });
+        btn.addEventListener('click', function () {
+          r2CopyUrl(btn.closest('.r2-file').getAttribute('data-url'), btn);
+        });
       });
     }
 
@@ -1973,12 +1945,11 @@ function r2Page() {
     document.getElementById('r2Search').addEventListener('input', r2ApplyFilter);
     document.getElementById('r2Sort').addEventListener('change', r2ApplyFilter);
     document.getElementById('r2LoadMore').addEventListener('click', r2RenderMore);
-    document.getElementById('r2ViewGrid').addEventListener('click', function () { r2View = 'grid'; r2Shown = 0; document.getElementById('r2FileList').innerHTML = ''; r2RenderMore(); });
-    document.getElementById('r2ViewList').addEventListener('click', function () { r2View = 'list'; r2Shown = 0; document.getElementById('r2FileList').innerHTML = ''; r2RenderMore(); });
     loadR2Files();
   </script>`;
   return adminShell({ title: "Temp Media · 图床文件", active: "r2", body });
 }
+
 
 // ── Stats page ─────────────────────────────────────────────────────────────
 function statsPage() {
