@@ -181,6 +181,22 @@ app.get("/api/r2-files", async (req, res) => {
   }
 });
 
+// ── R2 图床文件删除（需登录） ──
+app.delete("/api/r2-files/delete", withAdmin(async (req, res) => {
+  const { deleteObject, invalidateListCache } = require("./lib/r2");
+  const { key } = req.body || {};
+  if (!key || typeof key !== "string") return res.status(400).json({ error: "Missing key" });
+  // 仅允许删除图床目录内的对象
+  if (!key.startsWith("content/images/")) return res.status(400).json({ error: "Invalid key" });
+  try {
+    await deleteObject(key);
+    invalidateListCache();
+    return res.json({ success: true });
+  } catch (e) {
+    return res.status(500).json({ error: String(e.message || e) });
+  }
+}));
+
 // Admin upload (no rate limit) - raw body for parts, no multer needed
 app.post("/api/uploads/start", withAdmin(handleUploadStart));
 app.post("/api/uploads/part", withAdmin(handleUploadPart));

@@ -320,6 +320,7 @@ async function handleUploadComplete(req, res) {
 
   // ── R2 图床同步：勾选了 toR2 且配置了 R2 时，上传完成后直传 R2（流式，低内存） ──
   let r2Url = null;
+  let r2Error = null;
   if (record.toR2 && r2Enabled()) {
     try {
       const ct = guessContentType(record.originalName) || "application/octet-stream";
@@ -333,7 +334,10 @@ async function handleUploadComplete(req, res) {
       invalidateListCache(); // 图床列表缓存失效
     } catch (e) {
       logError("R2 upload failed", e);
+      r2Error = String(e.message || e);
     }
+  } else if (record.toR2 && !r2Enabled()) {
+    r2Error = "R2 未配置 (R2_API_TOKEN/R2_ACCOUNT_ID)";
   }
 
   res.json({
@@ -349,6 +353,7 @@ async function handleUploadComplete(req, res) {
     expiresAt: record.expiresAt,
     expires_in: Math.floor((Date.parse(record.expiresAt) - Date.now()) / 1000),
     r2Url,
+    r2Error,
   });
 }
 

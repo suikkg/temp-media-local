@@ -1567,6 +1567,7 @@ function adminPage() {
           addLinkItem('直下: ' + file.name, result.directDlUrl);
           addLinkItem('分享: ' + file.name, result.sharePageUrl);
           if (result.r2Url) addLinkItem('🖼 图床: ' + file.name, result.r2Url);
+          else if (result.r2Error) log('⚠️ 图床同步失败: ' + result.r2Error);
         }
         await refreshStatus();
         await loadFiles(true);
@@ -1908,11 +1909,12 @@ function r2Page() {
         const name = f.key.split('/').pop();
         const size = formatBytes(f.size);
         const time = f.modified ? f.modified.replace('T', ' ').slice(0, 16) : '';
-        html += '<div class="r2-file" data-url="' + f.url + '" style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
+        html += '<div class="r2-file" data-url="' + f.url + '" data-key="' + f.key + '" style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
           '<span style="flex:1;min-width:160px;word-break:break-all;">' + escapeHtml(name) +
           ' <span style="color:var(--muted);font-size:11px;">' + size + ' · ' + time + '</span></span>' +
           '<button class="btn btn-outline btn-xs r2-copy">复制URL</button>' +
           '<a class="btn btn-outline btn-xs" href="' + f.url + '" target="_blank">预览</a>' +
+          '<button class="btn btn-outline btn-xs r2-del" style="color:var(--error);border-color:rgba(239,68,68,0.3);">删除</button>' +
           '</div>';
       }
       el.innerHTML += html;
@@ -1923,6 +1925,22 @@ function r2Page() {
       el.querySelectorAll('.r2-copy').forEach(function (btn) {
         btn.addEventListener('click', function () {
           r2CopyUrl(btn.closest('.r2-file').getAttribute('data-url'), btn);
+        });
+      });
+      el.querySelectorAll('.r2-del').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const item = btn.closest('.r2-file');
+          const key = item.getAttribute('data-key');
+          const name = key.split('/').pop();
+          if (!confirm('确认删除图床文件？\n' + name)) return;
+          fetch('/api/r2-files/delete', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: key })
+          }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d.success) { loadR2Files(); }
+            else { alert('删除失败: ' + (d.error || '未知错误')); }
+          }).catch(function (e) { alert('删除失败: ' + e.message); });
         });
       });
     }
