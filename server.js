@@ -20,7 +20,7 @@ const crypto = require("crypto");
 
 const { htmlResponse, textResponse } = require("./lib/utils");
 const { withAdmin, adminPageRoute, sendJson } = require("./lib/middleware");
-const { loginPage, publicHomePage, adminPage, statsPage } = require("./templates/pages");
+const { loginPage, publicHomePage, adminPage, statsPage, r2Page } = require("./templates/pages");
 
 // Handlers
 const { handleLogin, handleLogout } = require("./handlers/auth");
@@ -152,6 +152,7 @@ app.get("/", async (req, res) => {
 });
 app.get("/admin", adminPageRoute((req, res) => res.send(adminPage())));
 app.get("/admin/stats", adminPageRoute((req, res) => res.send(statsPage())));
+app.get("/admin/r2", adminPageRoute((req, res) => res.send(r2Page())));
 
 // 认证
 app.post("/login", handleLogin);
