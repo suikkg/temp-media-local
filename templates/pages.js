@@ -900,6 +900,31 @@ function adminPage() {
     </div>
   </section>
 
+  <!-- 图床文件(R2) -->
+  <section class="card" id="r2Section">
+    <div class="card-header">
+      <div>
+        <h2>🖼 图床文件 (R2)</h2>
+        <p>已同步到 R2 图床的文件，复制 URL 用于博客文章</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input id="r2Search" placeholder="搜索文件名(支持正则)" style="padding:6px 10px;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;width:160px;" />
+        <select id="r2Sort" style="padding:6px 8px;background:rgba(255,255,255,0.04);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;">
+          <option value="time-desc">最新优先</option>
+          <option value="time-asc">最旧优先</option>
+          <option value="name-asc">名称 A→Z</option>
+          <option value="name-desc">名称 Z→A</option>
+        </select>
+        <button class="btn btn-ghost btn-xs" id="r2Refresh">刷新</button>
+      </div>
+    </div>
+    <div id="r2FileList" style="margin-top:12px;font-size:13px;">加载中...</div>
+    <div id="r2MoreWrap" style="margin-top:10px;text-align:center;display:none;">
+      <button class="btn btn-ghost btn-xs" id="r2LoadMore">显示更多</button>
+      <span id="r2Count" style="font-size:11px;color:var(--muted);margin-left:8px;"></span>
+    </div>
+  </section>
+
   <section class="card" id="uploadSection">
     <div class="card-header">
       <div>
@@ -963,18 +988,6 @@ function adminPage() {
     </div>
     <div class="log-box" id="log" style="margin-top: 14px;"></div>
     <div class="link-list" id="links"></div>
-  </section>
-
-  <!-- 图床文件(R2) -->
-  <section class="card" id="r2Section">
-    <div class="card-header">
-      <div>
-        <h2>🖼 图床文件 (R2)</h2>
-        <p>已同步到 R2 图床的文件，复制 URL 用于博客文章</p>
-      </div>
-      <button class="btn btn-ghost btn-xs" id="r2Refresh">刷新</button>
-    </div>
-    <div id="r2FileList" style="margin-top:12px;font-size:13px;">加载中...</div>
   </section>
 
   <!-- 断点续传 -->
@@ -1589,7 +1602,71 @@ function adminPage() {
       }
     });
 
-    // ── R2 图床文件列表 ────────────────────────────────────────────────
+    // ── R2 图床文件列表（排序/正则搜索/分页显示） ─────────────────────
+    let r2AllFiles = [];   // 全部文件
+    let r2Filtered = [];   // 排序+过滤后的结果
+    let r2Shown = 0;       // 当前已显示条数
+    const R2_PAGE_SIZE = 20;
+
+    function r2SortFiles(files) {
+      const mode = document.getElementById('r2Sort').value;
+      const arr = files.slice();
+      if (mode === 'time-desc') arr.sort(function (a, b) { return String(b.modified || '').localeCompare(String(a.modified || '')); });
+      else if (mode === 'time-asc') arr.sort(function (a, b) { return String(a.modified || '').localeCompare(String(b.modified || '')); });
+      else if (mode === 'name-asc') arr.sort(function (a, b) { return a.key.localeCompare(b.key); });
+      else arr.sort(function (a, b) { return b.key.localeCompare(a.key); });
+      return arr;
+    }
+
+    function r2ApplyFilter() {
+      const q = document.getElementById('r2Search').value.trim();
+      let list = r2SortFiles(r2AllFiles);
+      if (q) {
+        try {
+          const re = new RegExp(q, 'i');
+          list = list.filter(function (f) { return re.test(f.key) || re.test(f.key.split('/').pop()); });
+        } catch (_e) {
+          const lower = q.toLowerCase();
+          list = list.filter(function (f) { return f.key.toLowerCase().indexOf(lower) >= 0; });
+        }
+      }
+      r2Filtered = list;
+      r2Shown = 0;
+      document.getElementById('r2FileList').innerHTML = '';
+      r2RenderMore();
+    }
+
+    function r2RenderMore() {
+      const el = document.getElementById('r2FileList');
+      const next = Math.min(r2Shown + R2_PAGE_SIZE, r2Filtered.length);
+      let html = '';
+      for (let i = r2Shown; i < next; i++) {
+        const f = r2Filtered[i];
+        const name = f.key.split('/').pop();
+        const size = formatBytes(f.size);
+        const time = f.modified ? f.modified.replace('T', ' ').slice(0, 16) : '';
+        html += '<div class="r2-file" data-url="' + f.url + '" style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
+          '<span style="flex:1;min-width:180px;word-break:break-all;">' + escapeHtml(name) +
+          ' <span style="color:var(--muted);font-size:11px;">' + size + ' · ' + time + '</span></span>' +
+          '<button class="btn btn-outline btn-xs r2-copy">复制URL</button>' +
+          '<a class="btn btn-outline btn-xs" href="' + f.url + '" target="_blank">预览</a>' +
+          '</div>';
+      }
+      el.innerHTML += html;
+      r2Shown = next;
+      const total = r2Filtered.length;
+      document.getElementById('r2MoreWrap').style.display = r2Shown < total ? 'block' : 'none';
+      document.getElementById('r2Count').textContent = '显示 ' + r2Shown + ' / ' + total;
+      el.querySelectorAll('.r2-copy').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const url = btn.closest('.r2-file').getAttribute('data-url');
+          copyText(url);
+          btn.textContent = '已复制';
+          setTimeout(function () { btn.textContent = '复制URL'; }, 1500);
+        });
+      });
+    }
+
     async function loadR2Files() {
       const el = document.getElementById('r2FileList');
       el.innerHTML = '加载中...';
@@ -1604,30 +1681,16 @@ function adminPage() {
           el.innerHTML = '<div style="color:var(--muted)">暂无图床文件（上传时勾选"同步图床"即可添加）</div>';
           return;
         }
-        let html = '';
-        data.files.forEach(function (f) {
-          const name = f.key.split('/').pop();
-          const size = formatBytes(f.size);
-          html += '<div class="r2-file" data-url="' + f.url + '" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
-            '<span style="flex:1;min-width:200px;word-break:break-all;">' + escapeHtml(name) + ' <span style="color:var(--muted);font-size:11px;">' + size + '</span></span>' +
-            '<button class="btn btn-outline btn-xs r2-copy">复制URL</button>' +
-            '<a class="btn btn-outline btn-xs" href="' + f.url + '" target="_blank">预览</a>' +
-            '</div>';
-        });
-        el.innerHTML = html;
-        el.querySelectorAll('.r2-copy').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            const url = btn.closest('.r2-file').getAttribute('data-url');
-            copyText(url);
-            btn.textContent = '已复制';
-            setTimeout(function () { btn.textContent = '复制URL'; }, 1500);
-          });
-        });
+        r2AllFiles = data.files;
+        r2ApplyFilter();
       } catch (e) {
         el.innerHTML = '<div style="color:var(--error)">加载失败: ' + escapeHtml(e.message) + '</div>';
       }
     }
     document.getElementById('r2Refresh').addEventListener('click', loadR2Files);
+    document.getElementById('r2Search').addEventListener('input', r2ApplyFilter);
+    document.getElementById('r2Sort').addEventListener('change', r2ApplyFilter);
+    document.getElementById('r2LoadMore').addEventListener('click', r2RenderMore);
     loadR2Files();
 
     // ── Resume upload logic ─────────────────────────────────────────────

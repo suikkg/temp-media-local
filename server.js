@@ -167,7 +167,7 @@ app.get("/api/r2-files", async (req, res) => {
   const { r2Enabled, listObjects, publicUrl } = require("./lib/r2");
   if (!r2Enabled()) return res.json({ files: [], enabled: false });
   try {
-    const objs = await listObjects();
+    const objs = await listObjects("content/images/", 1000);
     const files = objs.map((o) => ({
       key: o.key,
       url: publicUrl(o.key),
